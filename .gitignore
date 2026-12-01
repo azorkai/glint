@@ -1,3 +1,14 @@
 target/
 /docs/screens/*.diff.png
 /docs/screens/*.new.png
+/docs/screens/*.old.png
+
+# Local runtime files: never commit
+*.dll
+*.so
+*.dylib
+config.json
+*.json.tmp
+*.log
+.env
+.env.*
