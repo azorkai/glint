@@ -56,6 +56,10 @@ Working now:
 - **Home screen**: your follow list (saved locally, plus your Twitch follows when signed in) with
   live status and thumbnails, plus a "live now" row. Right-click a card to follow or unfollow.
 - Fullscreen (`F` or double-click), play/pause (`Space`), mute (`M`), resizable chat, hide chat.
+- **A calm, dark interface**: frosted glass panels over a blurred copy of the channel's own
+  picture (live thumbnail or offline banner), a featured channel on the home screen, rounded
+  video, one amber accent, Inter as the UI font, and glint's own title bar.
+  See [Screens](#screens) and [docs/DESIGN.md](docs/DESIGN.md).
 - Memory-bounded caches: emotes are fetched at 1x, decoded off the UI thread, kept as small textures
   with LRU eviction; raw image bytes are never kept. Chat keeps the last 300 lines.
 
@@ -70,6 +74,23 @@ Not yet (roadmap):
 - Twitch low-latency HLS prefetch segments (needs a small local HLS proxy).
 - Direct3D 11 render path on Windows (libmpv supports it) to cut driver memory.
 - VODs and clips, multiple streams at once, picture-in-picture.
+
+## Screens
+
+| Home (real channels) | Signed in, watching (fixture data) |
+|---|---|
+| ![Home](docs/screens/home.png) | ![Watch, signed in](docs/screens/offline-watch-signed-in.png) |
+| **Home (fixture data)** | **Sign in with a device code** |
+| ![Home, offline](docs/screens/offline-home.png) | ![Sign-in dialog](docs/screens/offline-signin.png) |
+
+`home.png` and `watch.png` are real channels with real video and chat, rendered offscreen by an
+ignored test (`cargo test --test screens -- --ignored live_screens`). The others use made-up
+channels and CC0 photos as stand-in thumbnails (`GLINT_WRITE_SCREENS=1 cargo test --test screens`).
+
+egui has no backdrop blur, so glint blurs a small copy of the channel's thumbnail once, when
+the channel changes, and each glass panel samples that copy at the screen position it covers.
+The video itself is never blurred. Colours, type, spacing and the glass recipe are in
+[docs/DESIGN.md](docs/DESIGN.md); font and photo credits in [assets/CREDITS.md](assets/CREDITS.md).
 
 ## Sign in with Twitch
 
@@ -164,6 +185,8 @@ cargo build --release
 Tests: `cargo test` runs the unit tests and renders the UI headlessly with
 [egui_kittest](https://crates.io/crates/egui_kittest) (no window is opened).
 
+`glint --system-titlebar` starts with the system window frame instead of glint's own title bar.
+
 Diagnostics that never open a window (useful for bug reports):
 
 ```sh
@@ -234,4 +257,5 @@ Service. 7TV, BetterTTV and FrankerFaceZ are independent third-party services.
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). The packaged libmpv/FFmpeg builds carry their own
-(L)GPL licenses.
+(L)GPL licenses. The embedded Inter font is under the SIL Open Font License 1.1, and the test
+fixture photos are CC0; see [assets/CREDITS.md](assets/CREDITS.md).
