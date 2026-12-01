@@ -16,10 +16,23 @@ use glint::twitch::{ChannelInfo, StreamInfo};
 
 const SIZE: [f32; 2] = [1280.0, 760.0];
 
+/// The GPU-backed harnesses are run one at a time: two wgpu devices created and torn down on
+/// parallel test threads crashed the test process at exit on Windows (D3D12).
+static GPU: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn gpu_lock() -> std::sync::MutexGuard<'static, ()> {
+    GPU.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn harness<'a>() -> Harness<'a, Option<App>> {
     Harness::builder()
         .with_size(SIZE)
         .with_accessibility_check(false)
+        // Same on-demand system font fallback the real app gets from eframe (emoji, CJK, ...).
+        .with_context_setup(|ctx| {
+            ctx.add_font_provider(std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new()));
+        })
+        .allow_missing_glyphs()
         .build_ui_state(
             |ui, app: &mut Option<App>| {
                 if let Some(a) = app {
@@ -57,7 +70,27 @@ fn channel(login: &str, live: Option<(&str, &str, u64)>) -> ChannelInfo {
 }
 
 fn save(h: &mut Harness<'_, Option<App>>, name: &str) -> image::RgbaImage {
-    let img = h.render().expect("render");
+    // The GPU may be busy with other work (games); a slow submission is retried.
+    let mut img = None;
+    for attempt in 0..6 {
+        match h.render() {
+            Ok(i) => {
+                img = Some(i);
+                break;
+            }
+            Err(e) => {
+                eprintln!("render attempt {attempt} failed: {e}");
+                std::thread::sleep(Duration::from_millis(500));
+                h.step();
+            }
+        }
+    }
+    let mut img = img.expect("render failed repeatedly");
+    // The harness draws the UI inside an 8 px frame; crop it so the PNG matches the window.
+    let (w, hh) = img.dimensions();
+    if w > 16 && hh > 16 {
+        img = image::imageops::crop_imm(&img, 8, 8, w - 16, hh - 16).to_image();
+    }
     if std::env::var_os("GLINT_WRITE_SCREENS").is_some() {
         let p = out_dir().join(name);
         std::fs::create_dir_all(out_dir()).ok();
@@ -78,6 +111,7 @@ fn assert_has_content(img: &image::RgbaImage) {
 
 #[test]
 fn offline_home() {
+    let _gpu = gpu_lock();
     let mut h = harness();
     let mut cfg = quiet_config();
     for l in ["alpha_plays", "betacodes", "gamma", "delta_irl"] {
@@ -114,6 +148,7 @@ fn msg(login: &str, color: Option<[u8; 3]>, badges: &[(&str, &str)], text: &str)
 
 #[test]
 fn offline_watch() {
+    let _gpu = gpu_lock();
     let mut h = harness();
     let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
     app.open_channel("betacodes");
@@ -152,6 +187,7 @@ fn pump_until(h: &mut Harness<'_, Option<App>>, max: Duration, mut done: impl Fn
 fn live_screens() {
     // SAFETY: single-threaded test setup before any other code reads the env.
     unsafe { std::env::set_var("GLINT_WRITE_SCREENS", "1") };
+    let _gpu = gpu_lock();
     let mut h = harness();
     let app = App::new(h.ctx.clone(), quiet_config(), None, Video::Software);
     *h.state_mut() = Some(app);
@@ -179,7 +215,7 @@ fn live_screens() {
         a.watch.as_ref().is_some_and(|w| w.lines.len() >= 25)
     });
     // Let the pre-roll placeholder pass and real video play for a while.
-    pump_until(&mut h, Duration::from_secs(25), |_| false);
+    pump_until(&mut h, Duration::from_secs(70), |_| false);
     let img = save(&mut h, "watch.png");
     assert_has_content(&img);
     let app = h.state().as_ref().unwrap();

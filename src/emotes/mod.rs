@@ -167,7 +167,13 @@ fn fetch_json(provider: &str, url: &str) -> Option<Value> {
     match net::get_json::<Value>(url) {
         Ok(v) => Some(v),
         Err(e) => {
-            log::warn!("emotes: {provider} request failed: {e:#}");
+            let msg = format!("{e:#}");
+            if msg.contains("status: 404") {
+                // The channel simply has no emotes on this provider.
+                log::debug!("emotes: {provider}: none for this channel");
+            } else {
+                log::warn!("emotes: {provider} request failed: {msg}");
+            }
             None
         }
     }

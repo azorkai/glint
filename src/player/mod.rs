@@ -162,7 +162,6 @@ impl Player {
             ("input-vo-keyboard", "no"),
             ("idle", "yes"),
             ("keep-open", "no"),
-            ("audio-client-name", "glint"),
             ("user-agent", crate::net::USER_AGENT),
             // Live streams: forward cache only, bounded memory.
             ("cache", "yes"),

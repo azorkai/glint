@@ -64,19 +64,28 @@ fn message(
         return;
     }
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(3.0, 2.0);
+        // Text tokens carry their own spaces; non-text neighbours get explicit gaps below.
+        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
         for (set, version) in &m.badges {
             let key = format!("{set}/{version}");
             let url = channel_badges.get(&key).or_else(|| global_badges.get(&key));
             if let Some(img) = url.and_then(|u| images.get(u, 36)) {
                 ui.add(egui::Image::new((img.texture.id(), vec2(BADGE_H, BADGE_H))))
                     .on_hover_text(set.as_str());
+                ui.add_space(3.0);
             }
         }
         let color = theme::name_color(m.color, &m.login);
         let name = if m.is_action { m.display_name.clone() } else { format!("{}:", m.display_name) };
         ui.label(RichText::new(name).strong().color(color));
+        let mut prev_text = false;
         for t in &line.tokens {
+            let is_text = matches!(t, Token::Text(_));
+            let starts_with_space = matches!(t, Token::Text(s) if s.starts_with(' '));
+            if !prev_text && !starts_with_space {
+                ui.add_space(4.0);
+            }
+            prev_text = is_text;
             match t {
                 Token::Text(s) => {
                     let mut rt = RichText::new(s.as_str());

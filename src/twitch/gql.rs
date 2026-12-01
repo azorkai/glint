@@ -107,6 +107,7 @@ struct RawUser {
     id: String,
     login: String,
     display_name: Option<String>,
+    #[serde(rename = "profileImageURL")]
     profile_image_url: Option<String>,
     stream: Option<RawStream>,
 }
@@ -118,6 +119,7 @@ struct RawStream {
     viewers_count: Option<u64>,
     created_at: Option<String>,
     game: Option<RawGame>,
+    #[serde(rename = "previewImageURL")]
     preview_image_url: Option<String>,
 }
 
@@ -260,6 +262,7 @@ mod tests {
         assert!(v[0].is_live());
         let s = v[0].stream.as_ref().unwrap();
         assert_eq!((s.viewers, s.game.as_str(), s.title.as_str()), (42, "Chess", "hi"));
+        assert_eq!((v[0].avatar_url.as_str(), s.preview_url.as_str()), ("a.png", "p.jpg"));
         assert!(!v[1].is_live());
         assert_eq!(v[1].display_name, "bob");
     }

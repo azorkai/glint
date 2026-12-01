@@ -53,10 +53,13 @@ fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                         app.follow(&l);
                     }
                 }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(memory_label()).small().color(theme::MUTED))
-                        .on_hover_text("Memory used by glint (working set)");
-                });
+                // Only meaningful for the real app (tests run inside a much bigger process).
+                if matches!(app.video, crate::app::Video::Gl(_)) {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new(memory_label()).small().color(theme::MUTED))
+                            .on_hover_text("Memory used by glint (working set)");
+                    });
+                }
             });
         });
 }

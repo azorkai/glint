@@ -68,6 +68,20 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
     let info = w.info.clone();
     let following = app.cfg.is_following(&login);
     let mut toggle_follow = false;
+    let stats = app.player.as_ref().map(|p| p.state()).filter(|st| st.width > 0).map(|st| {
+        let mut info = format!("{}x{}", st.width, st.height);
+        if st.fps > 0.0 {
+            info.push_str(&format!(" {:.0}fps", st.fps));
+        }
+        info.push_str(&format!("  buffer {:.1}s", st.cache_secs));
+        if !st.hwdec.is_empty() && st.hwdec != "no" {
+            info.push_str(&format!("  hw {}", st.hwdec));
+        }
+        if st.dropped_frames > 0 {
+            info.push_str(&format!("  dropped {}", st.dropped_frames));
+        }
+        info
+    });
     egui::Panel::top("watch_header")
         .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(14, 8)))
         .show(ui, |ui| {
@@ -106,6 +120,9 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                     if ui.button(label).clicked() {
                         toggle_follow = true;
                     }
+                    if let Some(info) = stats {
+                        ui.label(RichText::new(info).small().color(MUTED));
+                    }
                 });
             });
         });
@@ -128,16 +145,16 @@ fn controls(app: &mut App, ui: &mut egui::Ui) {
         .frame(egui::Frame::new().fill(theme::BAR).inner_margin(egui::Margin::symmetric(12, 6)))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("\u{2190} Home").clicked() {
+                if ui.button("Home").clicked() {
                     back = true;
                 }
                 if let Some(p) = &player {
-                    let icon = if state.paused { "\u{25B6}" } else { "\u{23F8}" };
+                    let icon = if state.paused { "Play" } else { "Pause" };
                     if ui.button(icon).on_hover_text("Play / pause (Space)").clicked() {
                         p.set_paused(!state.paused);
                     }
                     let s = &mut app.cfg.settings;
-                    let mute_icon = if s.muted { "\u{1F507}" } else { "\u{1F50A}" };
+                    let mute_icon = if s.muted { "Unmute" } else { "Mute" };
                     if ui.button(mute_icon).on_hover_text("Mute (M)").clicked() {
                         s.muted = !s.muted;
                         p.set_muted(s.muted);
@@ -189,23 +206,9 @@ fn controls(app: &mut App, ui: &mut egui::Ui) {
                         app.cfg.settings.show_chat = !app.cfg.settings.show_chat;
                         app.save_config();
                     }
-                    if ui.button("\u{26F6}").on_hover_text("Fullscreen (F)").clicked() {
+                    if ui.button("Fullscreen").on_hover_text("Fullscreen (F, or double-click the video)").clicked() {
                         app.fullscreen = true;
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
-                    }
-                    if player.is_some() && state.width > 0 {
-                        let mut info = format!("{}x{}", state.width, state.height);
-                        if state.fps > 0.0 {
-                            info.push_str(&format!(" {:.0}fps", state.fps));
-                        }
-                        info.push_str(&format!(" | buffer {:.1}s", state.cache_secs));
-                        if !state.hwdec.is_empty() && state.hwdec != "no" {
-                            info.push_str(&format!(" | hw {}", state.hwdec));
-                        }
-                        if state.dropped_frames > 0 {
-                            info.push_str(&format!(" | dropped {}", state.dropped_frames));
-                        }
-                        ui.label(RichText::new(info).small().color(MUTED));
                     }
                 });
             });
