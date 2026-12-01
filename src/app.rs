@@ -40,13 +40,28 @@ pub enum Screen {
 pub(crate) enum Msg {
     Follows(Result<Vec<ChannelInfo>, String>),
     Top(Result<Vec<ChannelInfo>, String>),
-    WatchInfo { login: String, info: Result<Option<ChannelInfo>, String> },
-    Qualities { login: String, result: Result<Vec<Quality>, String> },
-    ChannelEmotes { login: String, set: EmoteSet },
-    ChannelBadges { login: String, badges: Vec<Badge> },
+    WatchInfo {
+        login: String,
+        info: Result<Option<ChannelInfo>, String>,
+    },
+    Qualities {
+        login: String,
+        result: Result<Vec<Quality>, String>,
+    },
+    ChannelEmotes {
+        login: String,
+        set: EmoteSet,
+    },
+    ChannelBadges {
+        login: String,
+        badges: Vec<Badge>,
+    },
     GlobalEmotes(EmoteSet),
     GlobalBadges(Vec<Badge>),
-    Chat { login: String, ev: ChatEvent },
+    Chat {
+        login: String,
+        ev: ChatEvent,
+    },
 }
 
 #[derive(Default)]
@@ -115,7 +130,12 @@ impl App {
     }
 
     /// Like [`App::new`] but never touches the network (for deterministic UI tests).
-    pub fn new_offline(ctx: egui::Context, cfg: Config, cfg_path: Option<PathBuf>, video: Video) -> Self {
+    pub fn new_offline(
+        ctx: egui::Context,
+        cfg: Config,
+        cfg_path: Option<PathBuf>,
+        video: Video,
+    ) -> Self {
         ui::theme::apply(&ctx);
         let (tx, rx) = channel();
         Self {
@@ -176,7 +196,9 @@ impl App {
         self.home.last_refresh = Some(Instant::now());
         let logins = self.cfg.logins();
         if !logins.is_empty() {
-            self.send_later(move || Msg::Follows(twitch::gql::channels(&logins).map_err(|e| format!("{e:#}"))));
+            self.send_later(move || {
+                Msg::Follows(twitch::gql::channels(&logins).map_err(|e| format!("{e:#}")))
+            });
         }
         self.send_later(|| Msg::Top(twitch::gql::top_streams(24).map_err(|e| format!("{e:#}"))));
     }
@@ -204,7 +226,10 @@ impl App {
             let ctx = self.ctx.clone();
             let chat_login = login.clone();
             ChatClient::connect(&login, move |ev| {
-                let _ = tx.send(Msg::Chat { login: chat_login.clone(), ev });
+                let _ = tx.send(Msg::Chat {
+                    login: chat_login.clone(),
+                    ev,
+                });
                 ctx.request_repaint();
             })
         });
@@ -261,7 +286,11 @@ impl App {
     pub fn go_home(&mut self) {
         self.close_channel();
         self.screen = Screen::Home;
-        if self.home.last_refresh.is_none_or(|t| t.elapsed() > Duration::from_secs(15)) {
+        if self
+            .home
+            .last_refresh
+            .is_none_or(|t| t.elapsed() > Duration::from_secs(15))
+        {
             self.refresh_home();
         }
     }
@@ -277,7 +306,11 @@ impl App {
                 low_latency: s.low_latency,
                 volume: s.volume,
                 muted: s.muted,
-                hwdec: if matches!(self.video, Video::Software) { "auto-copy-safe".into() } else { s.hwdec.clone() },
+                hwdec: if matches!(self.video, Video::Software) {
+                    "auto-copy-safe".into()
+                } else {
+                    s.hwdec.clone()
+                },
             };
             let ctx = self.ctx.clone();
             match Player::new(opts, move || ctx.request_repaint()) {
@@ -293,7 +326,9 @@ impl App {
 
     pub fn select_quality(&mut self, idx: usize) {
         let Some(w) = self.watch.as_mut() else { return };
-        let Some(q) = w.qualities.get(idx) else { return };
+        let Some(q) = w.qualities.get(idx) else {
+            return;
+        };
         w.quality = Some(idx);
         let url = q.url.clone();
         let name = q.name.clone();
@@ -313,10 +348,15 @@ impl App {
     }
 
     fn retokenize(&mut self) {
-        let Some(mut w) = self.watch.take() else { return };
+        let Some(mut w) = self.watch.take() else {
+            return;
+        };
         for line in &mut w.lines {
             line.tokens = tokenize(&line.msg, &|n| {
-                w.emotes.get(n).or_else(|| self.global_emotes.get(n)).cloned()
+                w.emotes
+                    .get(n)
+                    .or_else(|| self.global_emotes.get(n))
+                    .cloned()
             });
         }
         self.watch = Some(w);
@@ -331,7 +371,8 @@ impl App {
                     self.home.loading = false;
                     match r {
                         Ok(v) => {
-                            self.home.follows = v.into_iter().map(|c| (c.login.clone(), c)).collect();
+                            self.home.follows =
+                                v.into_iter().map(|c| (c.login.clone(), c)).collect();
                             self.home.error = None;
                         }
                         Err(e) => self.home.error = Some(e),
@@ -353,20 +394,27 @@ impl App {
                     self.global_badges = badge_map(b);
                 }
                 Msg::WatchInfo { login, info } => {
-                    let Some(w) = self.watch.as_mut().filter(|w| w.login == login) else { continue };
+                    let Some(w) = self.watch.as_mut().filter(|w| w.login == login) else {
+                        continue;
+                    };
                     match info {
                         Ok(Some(info)) => {
                             let id = info.id.clone();
                             w.info = Some(info);
                             let l = login.clone();
-                            self.send_later(move || Msg::ChannelEmotes { set: emotes::fetch_channel(&id), login: l });
+                            self.send_later(move || Msg::ChannelEmotes {
+                                set: emotes::fetch_channel(&id),
+                                login: l,
+                            });
                         }
                         Ok(None) => w.error = Some(format!("Channel \"{login}\" does not exist.")),
                         Err(e) => w.error = Some(e),
                     }
                 }
                 Msg::Qualities { login, result } => {
-                    let Some(w) = self.watch.as_mut().filter(|w| w.login == login) else { continue };
+                    let Some(w) = self.watch.as_mut().filter(|w| w.login == login) else {
+                        continue;
+                    };
                     w.resolving = false;
                     match result {
                         Ok(q) => {
@@ -378,11 +426,13 @@ impl App {
                             self.select_quality(idx);
                         }
                         Err(e) => {
-                            w.error = Some(if e.contains("offline") || e.contains("no playback token") {
-                                "This channel is offline.".into()
-                            } else {
-                                e
-                            })
+                            w.error = Some(
+                                if e.contains("offline") || e.contains("no playback token") {
+                                    "This channel is offline.".into()
+                                } else {
+                                    e
+                                },
+                            )
                         }
                     }
                 }
@@ -404,7 +454,13 @@ impl App {
         if retokenize {
             self.retokenize();
         }
-        if self.network && self.screen == Screen::Home && self.home.last_refresh.is_none_or(|t| t.elapsed() > HOME_REFRESH) {
+        if self.network
+            && self.screen == Screen::Home
+            && self
+                .home
+                .last_refresh
+                .is_none_or(|t| t.elapsed() > HOME_REFRESH)
+        {
             self.refresh_home();
         }
         self.ctx.request_repaint_after(HOME_REFRESH);
@@ -432,15 +488,24 @@ impl App {
             ChatEvent::RoomState { .. } => {}
             ChatEvent::Message(msg) => {
                 w.messages_seen += 1;
-                w.lines.push_back(ChatLine { msg, tokens: tokens.unwrap_or_default() });
+                w.lines.push_back(ChatLine {
+                    msg,
+                    tokens: tokens.unwrap_or_default(),
+                });
                 while w.lines.len() > MAX_CHAT_LINES {
                     w.lines.pop_front();
                 }
             }
             ChatEvent::ClearChat { target_login: None } => w.lines.clear(),
-            ChatEvent::ClearChat { target_login: Some(t) } => w.lines.retain(|l| l.msg.login != t),
-            ChatEvent::ClearMsg { id } => w.lines.retain(|l| l.msg.id.as_deref() != Some(id.as_str())),
-            ChatEvent::Disconnected { reason } => w.chat_status = format!("reconnecting ({reason})"),
+            ChatEvent::ClearChat {
+                target_login: Some(t),
+            } => w.lines.retain(|l| l.msg.login != t),
+            ChatEvent::ClearMsg { id } => {
+                w.lines.retain(|l| l.msg.id.as_deref() != Some(id.as_str()))
+            }
+            ChatEvent::Disconnected { reason } => {
+                w.chat_status = format!("reconnecting ({reason})")
+            }
         }
     }
 
@@ -462,7 +527,9 @@ impl App {
 }
 
 fn badge_map(b: Vec<Badge>) -> HashMap<String, String> {
-    b.into_iter().map(|b| (format!("{}/{}", b.set_id, b.version), b.url)).collect()
+    b.into_iter()
+        .map(|b| (format!("{}/{}", b.set_id, b.version), b.url))
+        .collect()
 }
 
 /// `1080p60 (source)` -> `1080p60`; `audio_only` stays.
@@ -519,6 +586,10 @@ pub fn run_with(gl_test: Option<crate::gltest::GlTest>) -> anyhow::Result<()> {
             let mut cfg = path.as_deref().map(store::load_from).unwrap_or_default();
             if is_test {
                 cfg.settings.muted = true;
+            }
+            // Override the decoder for one run, e.g. GLINT_HWDEC=no or GLINT_HWDEC=d3d11va-copy.
+            if let Ok(h) = std::env::var("GLINT_HWDEC") {
+                cfg.settings.hwdec = h;
             }
             let mut app = App::new(cc.egui_ctx.clone(), cfg, path, Video::Gl(gp));
             app.gl_test = gl_test;

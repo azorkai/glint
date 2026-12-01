@@ -93,15 +93,25 @@ impl ChatMessage {
 pub enum ChatEvent {
     /// Socket open and logged in (after `001`).
     Connected,
-    Joined { channel: String },
+    Joined {
+        channel: String,
+    },
     /// ROOMSTATE: `room_id` is the broadcaster's Twitch user id.
-    RoomState { room_id: Option<String> },
+    RoomState {
+        room_id: Option<String>,
+    },
     Message(ChatMessage),
     /// CLEARCHAT: `None` clears the whole chat, `Some(login)` a single user's messages.
-    ClearChat { target_login: Option<String> },
+    ClearChat {
+        target_login: Option<String>,
+    },
     /// CLEARMSG: delete one message by id.
-    ClearMsg { id: String },
-    Disconnected { reason: String },
+    ClearMsg {
+        id: String,
+    },
+    Disconnected {
+        reason: String,
+    },
 }
 
 /// Map an IRC message to an event (PRIVMSG, USERNOTICE, NOTICE, ROOMSTATE, CLEARCHAT,
@@ -118,7 +128,10 @@ pub fn event_from_irc(msg: &IrcMessage, own_nick: &str) -> Option<ChatEvent> {
             Some(ChatEvent::Joined { channel })
         }
         "ROOMSTATE" => Some(ChatEvent::RoomState {
-            room_id: msg.tag("room-id").filter(|s| !s.is_empty()).map(str::to_string),
+            room_id: msg
+                .tag("room-id")
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
         }),
         "CLEARCHAT" => Some(ChatEvent::ClearChat {
             target_login: msg.params.get(1).filter(|s| !s.is_empty()).cloned(),
@@ -167,14 +180,24 @@ fn parse_badges(tag: &str) -> Vec<(String, String)> {
 fn parse_emote_tag(tag: &str, char_len: usize) -> Vec<TwitchEmoteRange> {
     let mut out = Vec::new();
     for group in tag.split('/').filter(|g| !g.is_empty()) {
-        let Some((id, ranges)) = group.split_once(':') else { continue };
+        let Some((id, ranges)) = group.split_once(':') else {
+            continue;
+        };
         for range in ranges.split(',') {
-            let Some((a, b)) = range.split_once('-') else { continue };
-            let (Ok(start), Ok(end)) = (a.parse::<usize>(), b.parse::<usize>()) else { continue };
+            let Some((a, b)) = range.split_once('-') else {
+                continue;
+            };
+            let (Ok(start), Ok(end)) = (a.parse::<usize>(), b.parse::<usize>()) else {
+                continue;
+            };
             if start > end || end >= char_len {
                 continue;
             }
-            out.push(TwitchEmoteRange { id: id.to_string(), start, end });
+            out.push(TwitchEmoteRange {
+                id: id.to_string(),
+                start,
+                end,
+            });
         }
     }
     out.sort_by_key(|r| (r.start, r.end));
@@ -192,13 +215,18 @@ mod tests {
 
     #[test]
     fn privmsg_basic_tags() {
-        let m = msg("@badges=moderator/1,subscriber/12;color=#1E90FF;display-name=Foo;id=abc-123;tmi-sent-ts=1700000000123 :foo!foo@foo.tmi.twitch.tv PRIVMSG #chan :hi there");
+        let m = msg(
+            "@badges=moderator/1,subscriber/12;color=#1E90FF;display-name=Foo;id=abc-123;tmi-sent-ts=1700000000123 :foo!foo@foo.tmi.twitch.tv PRIVMSG #chan :hi there",
+        );
         assert_eq!(m.login, "foo");
         assert_eq!(m.display_name, "Foo");
         assert_eq!(m.color, Some([0x1E, 0x90, 0xFF]));
         assert_eq!(
             m.badges,
-            vec![("moderator".into(), "1".into()), ("subscriber".into(), "12".into())]
+            vec![
+                ("moderator".into(), "1".into()),
+                ("subscriber".into(), "12".into())
+            ]
         );
         assert_eq!(m.id.as_deref(), Some("abc-123"));
         assert_eq!(m.timestamp_ms, Some(1_700_000_000_123));
@@ -230,7 +258,8 @@ mod tests {
 
     #[test]
     fn emote_groups_sorted_and_invalid_dropped() {
-        let m = msg("@emotes=1902:6-10/25:0-4,12-16,99-120,x-y :a!a@a PRIVMSG #c :Kappa Keepo Kappa");
+        let m =
+            msg("@emotes=1902:6-10/25:0-4,12-16,99-120,x-y :a!a@a PRIVMSG #c :Kappa Keepo Kappa");
         let spans: Vec<(usize, usize, &str)> = m
             .twitch_emotes
             .iter()
@@ -251,19 +280,25 @@ mod tests {
 
     #[test]
     fn usernotice_system_msg() {
-        let m = msg("@login=sub_guy;system-msg=Sub_Guy\\ssubscribed\\sat\\sTier\\s1.;display-name=Sub_Guy :tmi.twitch.tv USERNOTICE #chan");
+        let m = msg(
+            "@login=sub_guy;system-msg=Sub_Guy\\ssubscribed\\sat\\sTier\\s1.;display-name=Sub_Guy :tmi.twitch.tv USERNOTICE #chan",
+        );
         assert_eq!(m.login, "sub_guy");
         assert_eq!(m.display_name, "Sub_Guy");
         assert_eq!(m.text, "");
         assert_eq!(
             m.kind,
-            MsgKind::UserNotice { system_msg: "Sub_Guy subscribed at Tier 1.".into() }
+            MsgKind::UserNotice {
+                system_msg: "Sub_Guy subscribed at Tier 1.".into()
+            }
         );
     }
 
     #[test]
     fn notice_message() {
-        let m = msg("@msg-id=msg_channel_suspended :tmi.twitch.tv NOTICE #chan :This channel does not exist.");
+        let m = msg(
+            "@msg-id=msg_channel_suspended :tmi.twitch.tv NOTICE #chan :This channel does not exist.",
+        );
         assert_eq!(m.kind, MsgKind::Notice);
         assert_eq!(m.text, "This channel does not exist.");
     }
@@ -276,15 +311,22 @@ mod tests {
     #[test]
     fn events() {
         let ev = |l: &str| event_from_irc(&parse(l).unwrap(), "justinfan12345");
-        assert_eq!(ev(":tmi.twitch.tv 001 justinfan12345 :Welcome, GLHF!"), Some(ChatEvent::Connected));
+        assert_eq!(
+            ev(":tmi.twitch.tv 001 justinfan12345 :Welcome, GLHF!"),
+            Some(ChatEvent::Connected)
+        );
         assert_eq!(
             ev(":justinfan12345!justinfan12345@justinfan12345.tmi.twitch.tv JOIN #chan"),
-            Some(ChatEvent::Joined { channel: "chan".into() })
+            Some(ChatEvent::Joined {
+                channel: "chan".into()
+            })
         );
         assert_eq!(ev(":other!other@other.tmi.twitch.tv JOIN #chan"), None);
         assert_eq!(
             ev("@room-id=12345;slow=0 :tmi.twitch.tv ROOMSTATE #chan"),
-            Some(ChatEvent::RoomState { room_id: Some("12345".into()) })
+            Some(ChatEvent::RoomState {
+                room_id: Some("12345".into())
+            })
         );
         assert_eq!(
             ev("@slow=0 :tmi.twitch.tv ROOMSTATE #chan"),
@@ -296,13 +338,20 @@ mod tests {
         );
         assert_eq!(
             ev(":tmi.twitch.tv CLEARCHAT #chan :baduser"),
-            Some(ChatEvent::ClearChat { target_login: Some("baduser".into()) })
+            Some(ChatEvent::ClearChat {
+                target_login: Some("baduser".into())
+            })
         );
         assert_eq!(
             ev("@login=x;target-msg-id=deadbeef :tmi.twitch.tv CLEARMSG #chan :oops"),
-            Some(ChatEvent::ClearMsg { id: "deadbeef".into() })
+            Some(ChatEvent::ClearMsg {
+                id: "deadbeef".into()
+            })
         );
-        assert!(matches!(ev(":a!a@a PRIVMSG #chan :hello"), Some(ChatEvent::Message(_))));
+        assert!(matches!(
+            ev(":a!a@a PRIVMSG #chan :hello"),
+            Some(ChatEvent::Message(_))
+        ));
         assert_eq!(ev("PING :tmi.twitch.tv"), None);
         assert_eq!(ev(":tmi.twitch.tv CAP * ACK :twitch.tv/tags"), None);
     }

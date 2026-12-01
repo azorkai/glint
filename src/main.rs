@@ -63,13 +63,19 @@ fn attach_console() {
 }
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
 }
 
 fn probe(args: &[String]) -> Result<()> {
     let input = args.first().context("missing <channel>")?;
     let login = twitch::normalize_login(input).context("not a channel name")?;
-    let seconds: f64 = flag(args, "--seconds").map(str::parse).transpose()?.unwrap_or(6.0);
+    let seconds: f64 = flag(args, "--seconds")
+        .map(str::parse)
+        .transpose()?
+        .unwrap_or(6.0);
     let frame_out = flag(args, "--frame").map(PathBuf::from);
 
     let t0 = Instant::now();
@@ -82,13 +88,18 @@ fn probe(args: &[String]) -> Result<()> {
         None => return Err(anyhow!("{} is offline", info.display_name)),
     }
     let qualities = twitch::usher::resolve(&login)?;
-    println!("playlist resolved in {} ms, qualities:", t0.elapsed().as_millis());
+    println!(
+        "playlist resolved in {} ms, qualities:",
+        t0.elapsed().as_millis()
+    );
     for q in &qualities {
         println!(
             "  {:<18} {:>9} bps  {:<10} {}",
             q.name,
             q.bandwidth,
-            q.resolution.map(|(w, h)| format!("{w}x{h}")).unwrap_or_else(|| "-".into()),
+            q.resolution
+                .map(|(w, h)| format!("{w}x{h}"))
+                .unwrap_or_else(|| "-".into()),
             q.codecs
         );
     }
@@ -98,7 +109,10 @@ fn probe(args: &[String]) -> Result<()> {
         .or_else(|| qualities.iter().find(|q| q.name.starts_with("480p")))
         .or_else(|| qualities.iter().find(|q| !q.is_audio_only()))
         .ok_or_else(|| anyhow!("no video quality"))?;
-    println!("decoding {} for {seconds:.1} s (software render, audio muted)", q.name);
+    println!(
+        "decoding {} for {seconds:.1} s (software render, audio muted)",
+        q.name
+    );
 
     let opts = player::PlayerOptions {
         muted: true,
@@ -138,7 +152,9 @@ fn probe(args: &[String]) -> Result<()> {
         }
     }
     let st = p.state();
-    let decoded_for = first_frame_at.map(|ff| start.elapsed() - ff).unwrap_or_default();
+    let decoded_for = first_frame_at
+        .map(|ff| start.elapsed() - ff)
+        .unwrap_or_default();
     println!(
         "decoded: {new_frames} frames in {:.2} s ({:.1} fps rendered) | video {}x{} {} | stream fps {:.2} | hwdec '{}' | dropped {} | cache {:.1} s",
         decoded_for.as_secs_f64(),
@@ -164,7 +180,10 @@ fn probe(args: &[String]) -> Result<()> {
 fn chat_probe(args: &[String]) -> Result<()> {
     let input = args.first().context("missing <channel>")?;
     let login = twitch::normalize_login(input).context("not a channel name")?;
-    let seconds: u64 = flag(args, "--seconds").map(str::parse).transpose()?.unwrap_or(15);
+    let seconds: u64 = flag(args, "--seconds")
+        .map(str::parse)
+        .transpose()?
+        .unwrap_or(15);
     let (tx, rx) = std::sync::mpsc::channel();
     let client = glint::chat::ChatClient::connect(&login, move |ev| {
         let _ = tx.send(ev);
@@ -176,7 +195,8 @@ fn chat_probe(args: &[String]) -> Result<()> {
         match ev {
             glint::chat::ChatEvent::Message(m) => {
                 count += 1;
-                let badges: Vec<String> = m.badges.iter().map(|(s, v)| format!("{s}/{v}")).collect();
+                let badges: Vec<String> =
+                    m.badges.iter().map(|(s, v)| format!("{s}/{v}")).collect();
                 println!(
                     "[{}] {}: {} (twitch emotes: {})",
                     badges.join(","),
@@ -199,11 +219,18 @@ fn chat_probe(args: &[String]) -> Result<()> {
 fn gl_test(args: &[String]) -> Result<()> {
     let input = args.first().context("missing <channel>")?;
     let login = twitch::normalize_login(input).context("not a channel name")?;
-    let seconds: f64 = flag(args, "--seconds").map(str::parse).transpose()?.unwrap_or(5.0);
+    let seconds: f64 = flag(args, "--seconds")
+        .map(str::parse)
+        .transpose()?
+        .unwrap_or(5.0);
     let t = glint::gltest::GlTest::new(login, seconds, flag(args, "--frame").map(PathBuf::from));
     let result = t.result.clone();
     glint::app::run_with(Some(t))?;
-    let msg = result.lock().ok().and_then(|r| r.clone()).unwrap_or_else(|| "error: window closed early".into());
+    let msg = result
+        .lock()
+        .ok()
+        .and_then(|r| r.clone())
+        .unwrap_or_else(|| "error: window closed early".into());
     println!("{msg}");
     if msg.starts_with("error") {
         return Err(anyhow!("gl test failed"));

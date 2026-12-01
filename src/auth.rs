@@ -43,7 +43,9 @@ pub enum Session {
     Anonymous,
     /// Waiting for the user to approve `user_code` at `verification_uri`.
     Pending(DeviceCode),
-    SignedIn { login: String },
+    SignedIn {
+        login: String,
+    },
 }
 
 /// Scopes the next stage will request.

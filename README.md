@@ -11,17 +11,22 @@
 
 ## Resource use
 
-Same stream, same quality (1080p60 source), audio on, 60 s average after a 30 s warm-up,
-Windows 11, `scripts/measure.ps1`.
+Measured with `scripts/measure.ps1`: one live channel at 1080p60 (source), chat panel open,
+60 s average after a 45 s warm-up. Windows 11, Ryzen 5 5600X, RTX 3060 Ti, release build,
+default settings (hardware decoding picked `nvdec`). Two runs.
 
 | | RAM (working set) | Private memory | CPU (% of one core) |
 |---|---|---|---|
-| **glint 0.1.0** (release, hardware decoding) | MEASURE_WS | MEASURE_PRIV | MEASURE_CPU |
-| Chrome, twitch.tv tab only | to be measured | to be measured | to be measured |
+| **glint 0.1.0** | 278 / 283 MB | 746 / 753 MB | 25 / 31 % |
+| Chrome, twitch.tv tab | not measured yet | not measured yet | not measured yet |
 
-The Chrome row is not filled in yet: numbers will only be added once they are actually measured on
-the same machine and stream. Run `./scripts/measure.ps1 -Process chrome` with a single twitch.tv tab
-playing to reproduce it yourself.
+The browser row stays empty until it is measured on the same machine and stream; nothing here is
+estimated. To reproduce it, play the same channel in a browser window with a single twitch.tv tab
+and run `./scripts/measure.ps1 -Process chrome` (it sums all processes of that browser).
+
+Where glint's memory goes today: decoding without any window (`glint --probe`) takes about 220 MB
+private; most of the rest is the OpenGL driver and mpv's GPU renderer. A Direct3D 11 render path on
+Windows is on the roadmap.
 
 ## Why
 
@@ -42,6 +47,8 @@ Working now:
   channel and global emotes, links, mentions, moderation (deleted messages and timeouts disappear).
 - **Home screen**: your locally saved follow list with live status and thumbnails, plus a
   "live now" row. Right-click a card to follow or unfollow.
+- Ad breaks are not skipped: during them Twitch serves its "Commercial break in progress" slate,
+  which glint plays like any other video.
 - Fullscreen (`F` or double-click), play/pause (`Space`), mute (`M`), resizable chat, hide chat.
 - Memory-bounded caches: emotes are fetched at 1x, decoded off the UI thread, kept as small textures
   with LRU eviction; raw image bytes are never kept. Chat keeps the last 300 lines.
@@ -52,6 +59,7 @@ Not yet (roadmap):
   place for it (`src/auth.rs`, `FollowSource::Twitch`), nothing is wired yet.
 - Animated emotes (first frame is shown today), emote picker, chat search.
 - Twitch low-latency HLS prefetch segments (needs a small local HLS proxy).
+- Direct3D 11 render path on Windows (libmpv supports it) to cut driver memory.
 - VODs and clips, multiple streams at once, picture-in-picture.
 
 ## Install
@@ -63,6 +71,8 @@ Prebuilt packages are not published yet. Build from source (below), then:
   `glint.app/Contents/Frameworks` for a bundled build).
 - **Linux**: install libmpv from your distribution, e.g. `sudo apt install libmpv2` (Debian/Ubuntu),
   `sudo pacman -S mpv` (Arch), `sudo dnf install mpv-libs` (Fedora).
+
+Advanced: `GLINT_MPV_OPTS="key=value;key=value"` passes extra options to mpv.
 
 libmpv is loaded at runtime. If it is missing, glint still starts, the home screen and chat work, and
 the video area tells you what to install. You can also point to a specific file with

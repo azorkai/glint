@@ -118,22 +118,29 @@ pub struct Api {
     pub create: unsafe extern "C" fn() -> *mut mpv_handle,
     pub initialize: unsafe extern "C" fn(*mut mpv_handle) -> c_int,
     pub terminate_destroy: unsafe extern "C" fn(*mut mpv_handle),
-    pub set_option_string: unsafe extern "C" fn(*mut mpv_handle, *const c_char, *const c_char) -> c_int,
+    pub set_option_string:
+        unsafe extern "C" fn(*mut mpv_handle, *const c_char, *const c_char) -> c_int,
     pub set_property_string:
         unsafe extern "C" fn(*mut mpv_handle, *const c_char, *const c_char) -> c_int,
-    pub set_property: unsafe extern "C" fn(*mut mpv_handle, *const c_char, c_int, *mut c_void) -> c_int,
-    pub get_property: unsafe extern "C" fn(*mut mpv_handle, *const c_char, c_int, *mut c_void) -> c_int,
+    pub set_property:
+        unsafe extern "C" fn(*mut mpv_handle, *const c_char, c_int, *mut c_void) -> c_int,
+    pub get_property:
+        unsafe extern "C" fn(*mut mpv_handle, *const c_char, c_int, *mut c_void) -> c_int,
     pub command_async: unsafe extern "C" fn(*mut mpv_handle, u64, *mut *const c_char) -> c_int,
     pub observe_property: unsafe extern "C" fn(*mut mpv_handle, u64, *const c_char, c_int) -> c_int,
     pub request_log_messages: unsafe extern "C" fn(*mut mpv_handle, *const c_char) -> c_int,
     pub wait_event: unsafe extern "C" fn(*mut mpv_handle, f64) -> *mut mpv_event,
     pub wakeup: unsafe extern "C" fn(*mut mpv_handle),
-    pub render_context_create:
-        unsafe extern "C" fn(*mut *mut mpv_render_context, *mut mpv_handle, *mut mpv_render_param) -> c_int,
+    pub render_context_create: unsafe extern "C" fn(
+        *mut *mut mpv_render_context,
+        *mut mpv_handle,
+        *mut mpv_render_param,
+    ) -> c_int,
     pub render_context_set_update_callback:
         unsafe extern "C" fn(*mut mpv_render_context, Option<UpdateCb>, *mut c_void),
     pub render_context_update: unsafe extern "C" fn(*mut mpv_render_context) -> u64,
-    pub render_context_render: unsafe extern "C" fn(*mut mpv_render_context, *mut mpv_render_param) -> c_int,
+    pub render_context_render:
+        unsafe extern "C" fn(*mut mpv_render_context, *mut mpv_render_param) -> c_int,
     pub render_context_report_swap: unsafe extern "C" fn(*mut mpv_render_context),
     pub render_context_free: unsafe extern "C" fn(*mut mpv_render_context),
 }
@@ -158,7 +165,9 @@ fn candidate_paths() -> Vec<PathBuf> {
     if let Ok(p) = std::env::var("GLINT_LIBMPV") {
         out.push(PathBuf::from(p));
     }
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from));
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(PathBuf::from));
     for name in candidate_names() {
         if let Some(dir) = &exe_dir {
             out.push(dir.join(name));
@@ -230,7 +239,11 @@ impl Api {
         };
         let v = unsafe { (api.client_api_version)() };
         if (v >> 16) < 2 {
-            return Err(anyhow!("libmpv client API {}.{} is too old (need 2.x)", v >> 16, v & 0xffff));
+            return Err(anyhow!(
+                "libmpv client API {}.{} is too old (need 2.x)",
+                v >> 16,
+                v & 0xffff
+            ));
         }
         Ok(api)
     }

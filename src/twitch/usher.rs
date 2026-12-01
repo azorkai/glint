@@ -50,7 +50,9 @@ fn percent_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3 / 2);
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -98,16 +100,19 @@ pub fn parse_master(text: &str) -> Vec<Quality> {
             pending = Some(Quality {
                 name,
                 url: String::new(),
-                bandwidth: get(&a, "BANDWIDTH").and_then(|b| b.parse().ok()).unwrap_or(0),
+                bandwidth: get(&a, "BANDWIDTH")
+                    .and_then(|b| b.parse().ok())
+                    .unwrap_or(0),
                 resolution,
                 fps: get(&a, "FRAME-RATE").and_then(|f| f.parse().ok()),
                 codecs: get(&a, "CODECS").unwrap_or_default().to_string(),
             });
-        } else if !line.is_empty() && !line.starts_with('#') {
-            if let Some(mut q) = pending.take() {
-                q.url = line.to_string();
-                out.push(q);
-            }
+        } else if !line.is_empty()
+            && !line.starts_with('#')
+            && let Some(mut q) = pending.take()
+        {
+            q.url = line.to_string();
+            out.push(q);
         }
     }
     out
@@ -139,7 +144,10 @@ fn attributes(s: &str) -> Vec<(String, String)> {
 }
 
 fn get<'a>(attrs: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    attrs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    attrs
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
 }
 
 #[cfg(test)]
@@ -174,7 +182,10 @@ https://example.invalid/v1/playlist/audio.m3u8
 
     #[test]
     fn encodes_token() {
-        let t = PlaybackToken { value: "{\"a\":1}".into(), signature: "abc".into() };
+        let t = PlaybackToken {
+            value: "{\"a\":1}".into(),
+            signature: "abc".into(),
+        };
         let u = usher_url("foo", &t);
         assert!(u.starts_with("https://usher.ttvnw.net/api/channel/hls/foo.m3u8?"));
         assert!(u.contains("token=%7B%22a%22%3A1%7D"));

@@ -119,12 +119,18 @@ fn open(stop: &AtomicBool) -> Result<Socket> {
             Err(HandshakeError::Failure(e)) => return Err(anyhow!("websocket handshake: {e}")),
         }
     };
-    socket.get_ref().sock.set_read_timeout(Some(READ_TIMEOUT)).ok();
+    socket
+        .get_ref()
+        .sock
+        .set_read_timeout(Some(READ_TIMEOUT))
+        .ok();
     Ok(socket)
 }
 
 fn send(socket: &mut Socket, line: &str) -> Result<()> {
-    socket.send(Message::text(line.to_string())).context("send")?;
+    socket
+        .send(Message::text(line.to_string()))
+        .context("send")?;
     Ok(())
 }
 
@@ -180,7 +186,11 @@ fn handle_frame(
     let mut reconnect = false;
     for_each_line(frame, nick, &mut |action| match action {
         Action::Pong(arg) => {
-            let line = if arg.is_empty() { "PONG".to_string() } else { format!("PONG :{arg}") };
+            let line = if arg.is_empty() {
+                "PONG".to_string()
+            } else {
+                format!("PONG :{arg}")
+            };
             send(socket, &line)
         }
         Action::Reconnect => {
@@ -203,15 +213,15 @@ enum Action {
 
 /// Split a frame into IRC lines and turn each into an [`Action`]. Kept separate from the
 /// socket so it can be unit-tested.
-fn for_each_line(
-    frame: &str,
-    nick: &str,
-    f: &mut dyn FnMut(Action) -> Result<()>,
-) -> Result<()> {
+fn for_each_line(frame: &str, nick: &str, f: &mut dyn FnMut(Action) -> Result<()>) -> Result<()> {
     for line in frame.split(['\r', '\n']).filter(|l| !l.is_empty()) {
-        let Some(msg) = irc::parse(line) else { continue };
+        let Some(msg) = irc::parse(line) else {
+            continue;
+        };
         match msg.command.as_str() {
-            "PING" => f(Action::Pong(msg.params.first().cloned().unwrap_or_default()))?,
+            "PING" => f(Action::Pong(
+                msg.params.first().cloned().unwrap_or_default(),
+            ))?,
             "RECONNECT" => f(Action::Reconnect)?,
             _ => {
                 if let Some(ev) = event_from_irc(&msg, nick) {
@@ -288,7 +298,11 @@ mod tests {
                     privmsgs += 1;
                     sample.get_or_insert(format!(
                         "{} ({:?}): {} [emotes={}, badges={}]",
-                        m.display_name, m.color, m.text, m.twitch_emotes.len(), m.badges.len()
+                        m.display_name,
+                        m.color,
+                        m.text,
+                        m.twitch_emotes.len(),
+                        m.badges.len()
                     ));
                 }
                 Ok(_) | Err(_) => {}

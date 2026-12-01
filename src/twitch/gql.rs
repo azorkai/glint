@@ -80,7 +80,9 @@ pub fn query(query: &str, variables: Value) -> Result<Value> {
         }
         log::warn!("GQL partial error: {msg}");
     }
-    v.get("data").cloned().ok_or_else(|| anyhow!("GQL: no data"))
+    v.get("data")
+        .cloned()
+        .ok_or_else(|| anyhow!("GQL: no data"))
 }
 
 const CHANNELS_QUERY: &str = "query Channels($logins: [String!]) { users(logins: $logins) { \
@@ -163,7 +165,12 @@ pub fn top_streams(n: u32) -> Result<Vec<ChannelInfo>> {
 
 pub(crate) fn parse_top(data: &Value) -> Vec<ChannelInfo> {
     let edges = data.pointer("/streams/edges").and_then(Value::as_array);
-    let s = |v: &Value, p: &str| v.pointer(p).and_then(Value::as_str).unwrap_or_default().to_string();
+    let s = |v: &Value, p: &str| {
+        v.pointer(p)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
     edges
         .into_iter()
         .flatten()
@@ -176,7 +183,11 @@ pub(crate) fn parse_top(data: &Value) -> Vec<ChannelInfo> {
             let display = s(n, "/broadcaster/displayName");
             Some(ChannelInfo {
                 id: s(n, "/broadcaster/id"),
-                display_name: if display.is_empty() { login.clone() } else { display },
+                display_name: if display.is_empty() {
+                    login.clone()
+                } else {
+                    display
+                },
                 login,
                 avatar_url: s(n, "/broadcaster/profileImageURL"),
                 stream: Some(StreamInfo {
@@ -203,7 +214,10 @@ pub fn playback_token(login: &str) -> Result<PlaybackToken> {
         .filter(|v| !v.is_null())
         .ok_or_else(|| anyhow!("no playback token (channel offline or does not exist)"))?;
     let value = t.get("value").and_then(Value::as_str).unwrap_or_default();
-    let signature = t.get("signature").and_then(Value::as_str).unwrap_or_default();
+    let signature = t
+        .get("signature")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if value.is_empty() || signature.is_empty() {
         bail!("empty playback token");
     }
@@ -224,7 +238,9 @@ pub fn global_badges() -> Result<Vec<Badge>> {
 
 pub fn channel_badges(login: &str) -> Result<Vec<Badge>> {
     let data = query(CHANNEL_BADGES_QUERY, json!({ "login": login }))?;
-    Ok(parse_badges(data.get("user").and_then(|u| u.get("broadcastBadges"))))
+    Ok(parse_badges(
+        data.get("user").and_then(|u| u.get("broadcastBadges")),
+    ))
 }
 
 pub(crate) fn parse_badges(v: Option<&Value>) -> Vec<Badge> {
@@ -261,8 +277,14 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert!(v[0].is_live());
         let s = v[0].stream.as_ref().unwrap();
-        assert_eq!((s.viewers, s.game.as_str(), s.title.as_str()), (42, "Chess", "hi"));
-        assert_eq!((v[0].avatar_url.as_str(), s.preview_url.as_str()), ("a.png", "p.jpg"));
+        assert_eq!(
+            (s.viewers, s.game.as_str(), s.title.as_str()),
+            (42, "Chess", "hi")
+        );
+        assert_eq!(
+            (v[0].avatar_url.as_str(), s.preview_url.as_str()),
+            ("a.png", "p.jpg")
+        );
         assert!(!v[1].is_live());
         assert_eq!(v[1].display_name, "bob");
     }

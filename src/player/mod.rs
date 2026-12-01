@@ -116,13 +116,15 @@ fn cstr(s: &str) -> CString {
 
 impl Handle {
     fn set_option(&self, k: &str, v: &str) {
-        let r = unsafe { (self.api.set_option_string)(self.mpv, cstr(k).as_ptr(), cstr(v).as_ptr()) };
+        let r =
+            unsafe { (self.api.set_option_string)(self.mpv, cstr(k).as_ptr(), cstr(v).as_ptr()) };
         if r < 0 {
             log::warn!("mpv option {k}={v}: {}", self.api.err(r));
         }
     }
     pub fn set_prop(&self, k: &str, v: &str) {
-        let r = unsafe { (self.api.set_property_string)(self.mpv, cstr(k).as_ptr(), cstr(v).as_ptr()) };
+        let r =
+            unsafe { (self.api.set_property_string)(self.mpv, cstr(k).as_ptr(), cstr(v).as_ptr()) };
         if r < 0 {
             log::warn!("mpv property {k}={v}: {}", self.api.err(r));
         }
@@ -141,14 +143,20 @@ impl Handle {
 impl Player {
     /// Load libmpv and create an idle player. `repaint` is called (from an mpv thread)
     /// whenever a new video frame is ready.
-    pub fn new(options: PlayerOptions, repaint: impl Fn() + Send + Sync + 'static) -> Result<Player> {
+    pub fn new(
+        options: PlayerOptions,
+        repaint: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Player> {
         let api = Arc::new(Api::load()?);
         log::info!("libmpv {} loaded from {}", api.version_string(), api.path);
         let mpv = unsafe { (api.create)() };
         if mpv.is_null() {
             return Err(anyhow!("mpv_create failed"));
         }
-        let h = Arc::new(Handle { api: api.clone(), mpv });
+        let h = Arc::new(Handle {
+            api: api.clone(),
+            mpv,
+        });
 
         // Embedded, quiet, no user config, no scripts, no youtube-dl, no OSD.
         for (k, v) in [
@@ -175,6 +183,13 @@ impl Player {
         apply_latency(&h, options.low_latency, true);
         h.set_option("volume", &format!("{}", options.volume.clamp(0.0, 100.0)));
         h.set_option("mute", if options.muted { "yes" } else { "no" });
+        // Power users / debugging: extra mpv options, `GLINT_MPV_OPTS="key=value;key=value"`.
+        if let Ok(extra) = std::env::var("GLINT_MPV_OPTS") {
+            for kv in extra.split(';').filter(|s| !s.trim().is_empty()) {
+                let (k, v) = kv.split_once('=').unwrap_or((kv, "yes"));
+                h.set_option(k.trim(), v.trim());
+            }
+        }
 
         let r = unsafe { (api.initialize)(mpv) };
         if r < 0 {
@@ -263,7 +278,10 @@ impl Player {
     }
 
     pub fn is_loaded(&self) -> bool {
-        self.current_url.lock().map(|u| u.is_some()).unwrap_or(false)
+        self.current_url
+            .lock()
+            .map(|u| u.is_some())
+            .unwrap_or(false)
     }
 
     pub fn set_volume(&self, volume: f64) {
@@ -312,7 +330,11 @@ impl Player {
 
     /// egui paint callback that draws the current video frame into `rect` (OpenGL backend).
     /// `get_proc_address` comes from `eframe::CreationContext::get_proc_address`.
-    pub fn paint_callback(&self, rect: egui::Rect, get_proc_address: GetProcAddress) -> egui::PaintCallback {
+    pub fn paint_callback(
+        &self,
+        rect: egui::Rect,
+        get_proc_address: GetProcAddress,
+    ) -> egui::PaintCallback {
         let gl = self.gl.clone();
         egui::PaintCallback {
             rect,
@@ -430,7 +452,9 @@ fn event_loop(h: &Handle, state: &Mutex<PlayerState>, quit: &AtomicBool, notify:
                 log::warn!("mpv[{}] {}", s(m.prefix), s(m.text).trim_end());
             }
             MPV_EVENT_START_FILE => set(state, |s| s.status = Status::Loading),
-            MPV_EVENT_FILE_LOADED | MPV_EVENT_PLAYBACK_RESTART => set(state, |s| s.status = Status::Playing),
+            MPV_EVENT_FILE_LOADED | MPV_EVENT_PLAYBACK_RESTART => {
+                set(state, |s| s.status = Status::Playing)
+            }
             MPV_EVENT_END_FILE => {
                 let e = unsafe { &*(ev.data as *const mpv_event_end_file) };
                 match e.reason {
@@ -462,13 +486,26 @@ fn set(state: &Mutex<PlayerState>, f: impl FnOnce(&mut PlayerState)) {
 }
 
 fn apply_property(state: &Mutex<PlayerState>, name: &str, p: &mpv_event_property) {
-    let flag = || (p.format == MPV_FORMAT_FLAG && !p.data.is_null()).then(|| unsafe { *(p.data as *const c_int) } != 0);
-    let dbl = || (p.format == MPV_FORMAT_DOUBLE && !p.data.is_null()).then(|| unsafe { *(p.data as *const f64) });
-    let int = || (p.format == MPV_FORMAT_INT64 && !p.data.is_null()).then(|| unsafe { *(p.data as *const i64) });
+    let flag = || {
+        (p.format == MPV_FORMAT_FLAG && !p.data.is_null())
+            .then(|| unsafe { *(p.data as *const c_int) } != 0)
+    };
+    let dbl = || {
+        (p.format == MPV_FORMAT_DOUBLE && !p.data.is_null())
+            .then(|| unsafe { *(p.data as *const f64) })
+    };
+    let int = || {
+        (p.format == MPV_FORMAT_INT64 && !p.data.is_null())
+            .then(|| unsafe { *(p.data as *const i64) })
+    };
     let string = || {
         (p.format == MPV_FORMAT_STRING && !p.data.is_null()).then(|| unsafe {
             let sp = *(p.data as *const *const c_char);
-            if sp.is_null() { String::new() } else { CStr::from_ptr(sp).to_string_lossy().into_owned() }
+            if sp.is_null() {
+                String::new()
+            } else {
+                CStr::from_ptr(sp).to_string_lossy().into_owned()
+            }
         })
     };
     set(state, |s| match name {
@@ -506,8 +543,14 @@ impl SwRenderer {
     fn new(h: Arc<Handle>, notify: Arc<Notify>) -> Result<Self> {
         let mut ctx: *mut mpv_render_context = std::ptr::null_mut();
         let mut params = [
-            mpv_render_param { type_: MPV_RENDER_PARAM_API_TYPE, data: c"sw".as_ptr() as *mut c_void },
-            mpv_render_param { type_: MPV_RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
+            mpv_render_param {
+                type_: MPV_RENDER_PARAM_API_TYPE,
+                data: c"sw".as_ptr() as *mut c_void,
+            },
+            mpv_render_param {
+                type_: MPV_RENDER_PARAM_INVALID,
+                data: std::ptr::null_mut(),
+            },
         ];
         let r = unsafe { (h.api.render_context_create)(&mut ctx, h.mpv, params.as_mut_ptr()) };
         if r < 0 {
@@ -520,11 +563,18 @@ impl SwRenderer {
                 Arc::as_ptr(&notify) as *mut c_void,
             )
         };
-        Ok(Self { h, ctx, notify, buf: Vec::new() })
+        Ok(Self {
+            h,
+            ctx,
+            notify,
+            buf: Vec::new(),
+        })
     }
 
     fn wait(&self, timeout: std::time::Duration) {
-        let Ok(mut pending) = self.notify.pending.lock() else { return };
+        let Ok(mut pending) = self.notify.pending.lock() else {
+            return;
+        };
         if !*pending {
             pending = match self.notify.cv.wait_timeout(pending, timeout) {
                 Ok((p, _)) => p,
@@ -548,11 +598,26 @@ impl SwRenderer {
         let mut size: [c_int; 2] = [w as c_int, h as c_int];
         let mut stride_v: usize = stride;
         let mut params = [
-            mpv_render_param { type_: MPV_RENDER_PARAM_SW_SIZE, data: size.as_mut_ptr().cast() },
-            mpv_render_param { type_: MPV_RENDER_PARAM_SW_FORMAT, data: c"rgb0".as_ptr() as *mut c_void },
-            mpv_render_param { type_: MPV_RENDER_PARAM_SW_STRIDE, data: (&mut stride_v as *mut usize).cast() },
-            mpv_render_param { type_: MPV_RENDER_PARAM_SW_POINTER, data: ptr.cast() },
-            mpv_render_param { type_: MPV_RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
+            mpv_render_param {
+                type_: MPV_RENDER_PARAM_SW_SIZE,
+                data: size.as_mut_ptr().cast(),
+            },
+            mpv_render_param {
+                type_: MPV_RENDER_PARAM_SW_FORMAT,
+                data: c"rgb0".as_ptr() as *mut c_void,
+            },
+            mpv_render_param {
+                type_: MPV_RENDER_PARAM_SW_STRIDE,
+                data: (&mut stride_v as *mut usize).cast(),
+            },
+            mpv_render_param {
+                type_: MPV_RENDER_PARAM_SW_POINTER,
+                data: ptr.cast(),
+            },
+            mpv_render_param {
+                type_: MPV_RENDER_PARAM_INVALID,
+                data: std::ptr::null_mut(),
+            },
         ];
         let r = unsafe { (self.h.api.render_context_render)(self.ctx, params.as_mut_ptr()) };
         if r < 0 {
@@ -565,7 +630,10 @@ impl SwRenderer {
                 rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
             }
         }
-        Ok((egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba), new_frame))
+        Ok((
+            egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba),
+            new_frame,
+        ))
     }
 }
 

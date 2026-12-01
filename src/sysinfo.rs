@@ -7,7 +7,9 @@ pub fn working_set_bytes() -> Option<u64> {
 
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
     pub fn working_set() -> Option<u64> {

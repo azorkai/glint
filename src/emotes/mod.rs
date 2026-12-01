@@ -56,7 +56,12 @@ fn insert(set: &mut EmoteSet, name: &str, provider: Provider, url: String, zero_
     }
     set.map.insert(
         name.to_string(),
-        EmoteRef { name: name.to_string(), provider, url, zero_width },
+        EmoteRef {
+            name: name.to_string(),
+            provider,
+            url,
+            zero_width,
+        },
     );
 }
 
@@ -83,8 +88,12 @@ pub fn parse_7tv(v: &Value) -> EmoteSet {
         .or_else(|| v.get("emotes"))
         .and_then(Value::as_array);
     for item in list.into_iter().flatten() {
-        let Some(name) = item.get("name").and_then(Value::as_str) else { continue };
-        let Some(host) = item.pointer("/data/host/url").and_then(Value::as_str) else { continue };
+        let Some(name) = item.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(host) = item.pointer("/data/host/url").and_then(Value::as_str) else {
+            continue;
+        };
         let zero_width = item.get("flags").and_then(Value::as_u64).unwrap_or(0) & 1 == 1;
         let url = format!("{}/1x.webp", absolute_url(host).trim_end_matches('/'));
         insert(&mut set, name, Provider::SevenTv, url, zero_width);
@@ -94,7 +103,14 @@ pub fn parse_7tv(v: &Value) -> EmoteSet {
 
 /// BTTV zero-width overlay emotes (the public API does not flag them).
 const BTTV_ZERO_WIDTH: &[&str] = &[
-    "SoSnowy", "IceCold", "SantaHat", "TopHat", "ReinDeer", "CandyCane", "cvMask", "cvHazmat",
+    "SoSnowy",
+    "IceCold",
+    "SantaHat",
+    "TopHat",
+    "ReinDeer",
+    "CandyCane",
+    "cvMask",
+    "cvHazmat",
 ];
 
 /// BTTV: global is an array `[{"id","code"}]`; a channel is
@@ -110,7 +126,13 @@ pub fn parse_bttv(v: &Value) -> EmoteSet {
                 continue;
             };
             let url = format!("https://cdn.betterttv.net/emote/{id}/1x");
-            insert(&mut set, code, Provider::Bttv, url, BTTV_ZERO_WIDTH.contains(&code));
+            insert(
+                &mut set,
+                code,
+                Provider::Bttv,
+                url,
+                BTTV_ZERO_WIDTH.contains(&code),
+            );
         }
     };
     if v.is_array() {
@@ -128,14 +150,25 @@ pub fn parse_bttv(v: &Value) -> EmoteSet {
 /// FFZ sets: every `sets[<id>].emoticons[]` whose id is in `ids` (`None` = all sets).
 fn parse_ffz_sets(v: &Value, ids: Option<&[String]>) -> EmoteSet {
     let mut set = EmoteSet::default();
-    let Some(sets) = v.get("sets").and_then(Value::as_object) else { return set };
+    let Some(sets) = v.get("sets").and_then(Value::as_object) else {
+        return set;
+    };
     for (id, s) in sets {
         if ids.is_some_and(|ids| !ids.contains(id)) {
             continue;
         }
-        for e in s.get("emoticons").and_then(Value::as_array).into_iter().flatten() {
-            let Some(name) = e.get("name").and_then(Value::as_str) else { continue };
-            let Some(url) = e.pointer("/urls/1").and_then(Value::as_str) else { continue };
+        for e in s
+            .get("emoticons")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(name) = e.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(url) = e.pointer("/urls/1").and_then(Value::as_str) else {
+                continue;
+            };
             insert(&mut set, name, Provider::Ffz, absolute_url(url), false);
         }
     }
@@ -149,7 +182,11 @@ pub fn parse_ffz_global(v: &Value) -> EmoteSet {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|x| x.as_u64().map(|n| n.to_string()).or_else(|| x.as_str().map(str::to_string)))
+        .filter_map(|x| {
+            x.as_u64()
+                .map(|n| n.to_string())
+                .or_else(|| x.as_str().map(str::to_string))
+        })
         .collect();
     parse_ffz_sets(v, Some(&ids))
 }
@@ -180,10 +217,7 @@ fn fetch_json(provider: &str, url: &str) -> Option<Value> {
 }
 
 /// Fetch the three providers concurrently and merge them: FFZ < BTTV < 7TV.
-fn fetch_all(
-    urls: [&str; 3],
-    parse: [fn(&Value) -> EmoteSet; 3],
-) -> EmoteSet {
+fn fetch_all(urls: [&str; 3], parse: [fn(&Value) -> EmoteSet; 3]) -> EmoteSet {
     let names = ["7TV", "BTTV", "FFZ"];
     let mut results: [EmoteSet; 3] = Default::default();
     std::thread::scope(|scope| {
@@ -232,7 +266,10 @@ pub fn fetch_channel(twitch_user_id: &str) -> EmoteSet {
     let seven = format!("https://7tv.io/v3/users/twitch/{id}");
     let bttv = format!("https://api.betterttv.net/3/cached/users/twitch/{id}");
     let ffz = format!("https://api.frankerfacez.com/v1/room/id/{id}");
-    fetch_all([&seven, &bttv, &ffz], [parse_7tv, parse_bttv, parse_ffz_room])
+    fetch_all(
+        [&seven, &bttv, &ffz],
+        [parse_7tv, parse_bttv, parse_ffz_room],
+    )
 }
 
 #[cfg(test)]
@@ -261,7 +298,10 @@ mod tests {
             {"name": "Mine", "flags": 3, "data": {"host": {"url": "https://cdn.7tv.app/emote/01CCC/"}}}
         ]}});
         let s = parse_7tv(&channel);
-        assert_eq!(s.get("Mine").unwrap().url, "https://cdn.7tv.app/emote/01CCC/1x.webp");
+        assert_eq!(
+            s.get("Mine").unwrap().url,
+            "https://cdn.7tv.app/emote/01CCC/1x.webp"
+        );
         assert!(s.get("Mine").unwrap().zero_width);
         assert!(parse_7tv(&json!({"emote_set": null})).is_empty());
     }
@@ -276,7 +316,10 @@ mod tests {
         let s = parse_bttv(&global);
         assert_eq!(s.len(), 2);
         let e = s.get("OhMyGoodness").unwrap();
-        assert_eq!(e.url, "https://cdn.betterttv.net/emote/54fa925e01e468494b85b54d/1x");
+        assert_eq!(
+            e.url,
+            "https://cdn.betterttv.net/emote/54fa925e01e468494b85b54d/1x"
+        );
         assert_eq!(e.provider, Provider::Bttv);
         assert!(!e.zero_width);
         assert!(s.get("cvMask").unwrap().zero_width);
@@ -319,7 +362,10 @@ mod tests {
             ]}}
         });
         let s = parse_ffz_room(&v);
-        assert_eq!(s.get("RoomEmote").unwrap().url, "https://cdn.frankerfacez.com/emote/9/1");
+        assert_eq!(
+            s.get("RoomEmote").unwrap().url,
+            "https://cdn.frankerfacez.com/emote/9/1"
+        );
     }
 
     #[test]

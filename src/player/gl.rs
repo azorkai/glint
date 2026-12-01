@@ -64,15 +64,23 @@ impl GlVideo {
             get_proc_address_ctx: (&*proc_box as *const GetProcAddress) as *mut c_void,
         };
         let mut params = [
-            mpv_render_param { type_: MPV_RENDER_PARAM_API_TYPE, data: c"opengl".as_ptr() as *mut c_void },
+            mpv_render_param {
+                type_: MPV_RENDER_PARAM_API_TYPE,
+                data: c"opengl".as_ptr() as *mut c_void,
+            },
             mpv_render_param {
                 type_: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
                 data: (&mut init as *mut mpv_opengl_init_params).cast(),
             },
-            mpv_render_param { type_: MPV_RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
+            mpv_render_param {
+                type_: MPV_RENDER_PARAM_INVALID,
+                data: std::ptr::null_mut(),
+            },
         ];
         let mut ctx: *mut mpv_render_context = std::ptr::null_mut();
-        let r = unsafe { (self.h.api.render_context_create)(&mut ctx, self.h.mpv, params.as_mut_ptr()) };
+        let r = unsafe {
+            (self.h.api.render_context_create)(&mut ctx, self.h.mpv, params.as_mut_ptr())
+        };
         if r < 0 {
             log::error!("mpv OpenGL render context: {}", self.h.api.err(r));
             self.failed = true;
@@ -101,7 +109,9 @@ impl GlVideo {
             if self.fbo.is_none() {
                 self.fbo = gl.create_framebuffer().ok();
             }
-            let (Some(tex), Some(fbo)) = (self.tex, self.fbo) else { return false };
+            let (Some(tex), Some(fbo)) = (self.tex, self.fbo) else {
+                return false;
+            };
             gl.bind_texture(glow::TEXTURE_2D, Some(tex));
             gl.tex_image_2d(
                 glow::TEXTURE_2D,
@@ -114,11 +124,25 @@ impl GlVideo {
                 glow::UNSIGNED_BYTE,
                 glow::PixelUnpackData::Slice(None),
             );
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_MIN_FILTER,
+                glow::LINEAR as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_MAG_FILTER,
+                glow::LINEAR as i32,
+            );
             gl.bind_texture(glow::TEXTURE_2D, None);
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(tex),
+                0,
+            );
         }
         self.size = (w, h);
         true
@@ -154,8 +178,14 @@ impl GlVideo {
                         type_: MPV_RENDER_PARAM_OPENGL_FBO,
                         data: (&mut target as *mut mpv_opengl_fbo).cast(),
                     },
-                    mpv_render_param { type_: MPV_RENDER_PARAM_FLIP_Y, data: (&mut flip as *mut c_int).cast() },
-                    mpv_render_param { type_: MPV_RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
+                    mpv_render_param {
+                        type_: MPV_RENDER_PARAM_FLIP_Y,
+                        data: (&mut flip as *mut c_int).cast(),
+                    },
+                    mpv_render_param {
+                        type_: MPV_RENDER_PARAM_INVALID,
+                        data: std::ptr::null_mut(),
+                    },
                 ];
                 let r = (self.h.api.render_context_render)(self.ctx, params.as_mut_ptr());
                 if r < 0 {
@@ -186,7 +216,10 @@ impl GlVideo {
                 for a in flipped.iter_mut().skip(3).step_by(4) {
                     *a = 255;
                 }
-                self.readback = Some(egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &flipped));
+                self.readback = Some(egui::ColorImage::from_rgba_unmultiplied(
+                    [w as usize, h as usize],
+                    &flipped,
+                ));
             }
             let dst = painter.intermediate_fbo();
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(fbo));

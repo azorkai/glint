@@ -32,7 +32,9 @@ pub fn normalize_login(input: &str) -> Option<String> {
     let s = s.split(['/', '?', '#']).next().unwrap_or("");
     let login = s.to_ascii_lowercase();
     let ok = (1..=25).contains(&login.len())
-        && login.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        && login
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
     ok.then_some(login)
 }
 
@@ -43,8 +45,14 @@ mod tests {
     #[test]
     fn logins() {
         assert_eq!(normalize_login(" Foo_Bar "), Some("foo_bar".into()));
-        assert_eq!(normalize_login("https://www.twitch.tv/xQc"), Some("xqc".into()));
-        assert_eq!(normalize_login("twitch.tv/shroud/videos"), Some("shroud".into()));
+        assert_eq!(
+            normalize_login("https://www.twitch.tv/xQc"),
+            Some("xqc".into())
+        );
+        assert_eq!(
+            normalize_login("twitch.tv/shroud/videos"),
+            Some("shroud".into())
+        );
         assert_eq!(normalize_login("@pokimane"), Some("pokimane".into()));
         assert_eq!(normalize_login("not a login"), None);
         assert_eq!(normalize_login(""), None);

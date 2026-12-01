@@ -18,11 +18,17 @@ enum Action {
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let mut action = None;
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::same(16)))
+        .frame(
+            egui::Frame::new()
+                .fill(theme::BG)
+                .inner_margin(egui::Margin::same(16)),
+        )
         .show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                action = sections(app, ui);
-            });
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    action = sections(app, ui);
+                });
         });
     match action {
         Some(Action::Open(l)) => app.open_channel(&l),
@@ -59,8 +65,10 @@ fn sections(app: &mut App, ui: &mut egui::Ui) -> Option<Action> {
     }
     if app.cfg.follows.is_empty() {
         ui.label(
-            RichText::new("You don't follow anyone yet. Type a channel name above and press Follow.")
-                .color(MUTED),
+            RichText::new(
+                "You don't follow anyone yet. Type a channel name above and press Follow.",
+            )
+            .color(MUTED),
         );
     } else if live.is_empty() {
         ui.label(RichText::new("Nobody you follow is live right now.").color(MUTED));
@@ -74,7 +82,9 @@ fn sections(app: &mut App, ui: &mut egui::Ui) -> Option<Action> {
         ui.label(RichText::new("Offline").color(MUTED));
         ui.horizontal_wrapped(|ui| {
             for (login, info) in &offline {
-                let name = info.as_ref().map_or(login.as_str(), |c| c.display_name.as_str());
+                let name = info
+                    .as_ref()
+                    .map_or(login.as_str(), |c| c.display_name.as_str());
                 let r = ui.add(egui::Button::new(RichText::new(name).color(MUTED)).frame(true));
                 if r.clicked() {
                     action = Some(Action::Open(login.clone()));
@@ -102,9 +112,16 @@ fn sections(app: &mut App, ui: &mut egui::Ui) -> Option<Action> {
     action
 }
 
-fn card_grid(app: &mut App, ui: &mut egui::Ui, channels: &[ChannelInfo], followed: bool) -> Option<Action> {
+fn card_grid(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    channels: &[ChannelInfo],
+    followed: bool,
+) -> Option<Action> {
     let mut action = None;
-    let per_row = ((ui.available_width() + 12.0) / (CARD_W + 12.0)).floor().max(1.0) as usize;
+    let per_row = ((ui.available_width() + 12.0) / (CARD_W + 12.0))
+        .floor()
+        .max(1.0) as usize;
     for row in channels.chunks(per_row) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
@@ -124,7 +141,11 @@ fn card(app: &mut App, ui: &mut egui::Ui, c: &ChannelInfo, followed: bool) -> Op
     let (rect, resp) = ui.allocate_exact_size(vec2(CARD_W, THUMB_H + 74.0), Sense::click());
     let hovered = resp.hovered();
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::same(8), if hovered { CARD_HOVER } else { CARD });
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(8),
+        if hovered { CARD_HOVER } else { CARD },
+    );
 
     let thumb = egui::Rect::from_min_size(rect.min, vec2(CARD_W, THUMB_H));
     let stream = c.stream.as_ref();
@@ -143,26 +164,49 @@ fn card(app: &mut App, ui: &mut egui::Ui, c: &ChannelInfo, followed: bool) -> Op
             );
         }
         None => {
-            painter.rect_filled(thumb, CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, Color32::from_rgb(18, 19, 24));
+            painter.rect_filled(
+                thumb,
+                CornerRadius {
+                    nw: 8,
+                    ne: 8,
+                    sw: 0,
+                    se: 0,
+                },
+                Color32::from_rgb(18, 19, 24),
+            );
         }
     }
     if let Some(s) = stream {
         let badge = egui::Rect::from_min_size(thumb.min + vec2(8.0, 8.0), vec2(40.0, 18.0));
         painter.rect_filled(badge, CornerRadius::same(4), LIVE);
-        painter.text(badge.center(), egui::Align2::CENTER_CENTER, "LIVE", egui::FontId::proportional(11.0), Color32::WHITE);
+        painter.text(
+            badge.center(),
+            egui::Align2::CENTER_CENTER,
+            "LIVE",
+            egui::FontId::proportional(11.0),
+            Color32::WHITE,
+        );
         let viewers = format!("{} viewers", super::compact_number(s.viewers));
-        let galley = painter.layout_no_wrap(viewers, egui::FontId::proportional(11.5), Color32::WHITE);
+        let galley =
+            painter.layout_no_wrap(viewers, egui::FontId::proportional(11.5), Color32::WHITE);
         let vr = egui::Rect::from_min_size(
             egui::pos2(thumb.left() + 8.0, thumb.bottom() - 8.0 - 18.0),
             vec2(galley.size().x + 10.0, 18.0),
         );
         painter.rect_filled(vr, CornerRadius::same(4), Color32::from_black_alpha(170));
-        painter.galley(vr.min + vec2(5.0, (18.0 - galley.size().y) / 2.0), galley, Color32::WHITE);
+        painter.galley(
+            vr.min + vec2(5.0, (18.0 - galley.size().y) / 2.0),
+            galley,
+            Color32::WHITE,
+        );
     }
 
     // Avatar + text block.
     let text_top = thumb.bottom() + 8.0;
-    let avatar = egui::Rect::from_min_size(egui::pos2(rect.left() + 10.0, text_top + 2.0), vec2(34.0, 34.0));
+    let avatar = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + 10.0, text_top + 2.0),
+        vec2(34.0, 34.0),
+    );
     if !c.avatar_url.is_empty()
         && let Some(img) = app.images.get(&c.avatar_url, 70)
     {
@@ -195,7 +239,12 @@ fn card(app: &mut App, ui: &mut egui::Ui, c: &ChannelInfo, followed: bool) -> Op
         line(text_top + 38.0, s.game.clone(), 12.0, MUTED, false);
     }
     if hovered {
-        painter.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, ACCENT.linear_multiply(0.5)), egui::StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(8),
+            Stroke::new(1.0, ACCENT.linear_multiply(0.5)),
+            egui::StrokeKind::Inside,
+        );
     }
 
     if resp.clicked() {

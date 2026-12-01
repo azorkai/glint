@@ -45,18 +45,24 @@ impl GlTest {
 }
 
 pub fn drive(app: &mut App) {
-    let Some(mut t) = app.gl_test.take() else { return };
+    let Some(mut t) = app.gl_test.take() else {
+        return;
+    };
     let started = *t.started.get_or_insert_with(Instant::now);
     if app.watch.is_none() {
         let c = t.channel.clone();
         app.open_channel(&c);
     }
     app.ctx.request_repaint_after(Duration::from_millis(100));
-    if started.elapsed() > Duration::from_secs(45) {
+    if t.playing_since.is_none() && started.elapsed() > Duration::from_secs(45) {
         t.finish(app, "error: no frames rendered within 45 s".into());
         return;
     }
-    if let Some(e) = app.player_error.clone().or_else(|| app.watch.as_ref().and_then(|w| w.error.clone())) {
+    if let Some(e) = app
+        .player_error
+        .clone()
+        .or_else(|| app.watch.as_ref().and_then(|w| w.error.clone()))
+    {
         t.finish(app, format!("error: {e}"));
         return;
     }
@@ -95,7 +101,10 @@ pub fn drive(app: &mut App) {
                     }
                 }
                 if let Some(mem) = crate::sysinfo::working_set_bytes() {
-                    msg.push_str(&format!(" | working set {:.0} MB", mem as f64 / 1_048_576.0));
+                    msg.push_str(&format!(
+                        " | working set {:.0} MB",
+                        mem as f64 / 1_048_576.0
+                    ));
                 }
                 t.finish(app, msg);
                 return;

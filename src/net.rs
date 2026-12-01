@@ -28,7 +28,10 @@ pub fn agent() -> &'static ureq::Agent {
 }
 
 pub fn get_bytes(url: &str) -> Result<Vec<u8>> {
-    let mut resp = agent().get(url).call().with_context(|| format!("GET {url}"))?;
+    let mut resp = agent()
+        .get(url)
+        .call()
+        .with_context(|| format!("GET {url}"))?;
     let bytes = resp
         .body_mut()
         .with_config()
@@ -39,7 +42,10 @@ pub fn get_bytes(url: &str) -> Result<Vec<u8>> {
 }
 
 pub fn get_text(url: &str) -> Result<String> {
-    let mut resp = agent().get(url).call().with_context(|| format!("GET {url}"))?;
+    let mut resp = agent()
+        .get(url)
+        .call()
+        .with_context(|| format!("GET {url}"))?;
     let text = resp
         .body_mut()
         .with_config()

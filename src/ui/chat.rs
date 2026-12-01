@@ -25,7 +25,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     ui.separator();
-    let App { watch, images, global_badges, .. } = app;
+    let App {
+        watch,
+        images,
+        global_badges,
+        ..
+    } = app;
     let Some(w) = watch.as_ref() else { return };
     egui::ScrollArea::vertical()
         .stick_to_bottom(true)
@@ -36,9 +41,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(RichText::new("Waiting for messages...").color(MUTED));
             }
             for line in &w.lines {
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 2)).show(ui, |ui| {
-                    message(ui, line, images, &w.badges, global_badges);
-                });
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(10, 2))
+                    .show(ui, |ui| {
+                        message(ui, line, images, &w.badges, global_badges);
+                    });
             }
         });
 }
@@ -76,7 +83,11 @@ fn message(
             }
         }
         let color = theme::name_color(m.color, &m.login);
-        let name = if m.is_action { m.display_name.clone() } else { format!("{}:", m.display_name) };
+        let name = if m.is_action {
+            m.display_name.clone()
+        } else {
+            format!("{}:", m.display_name)
+        };
         ui.label(RichText::new(name).strong().color(color));
         let mut prev_text = false;
         for t in &line.tokens {
@@ -104,8 +115,11 @@ fn message(
                     Some(img) => {
                         let [iw, ih] = img.size;
                         let s = EMOTE_H / ih.max(1) as f32;
-                        ui.add(egui::Image::new((img.texture.id(), vec2(iw as f32 * s, EMOTE_H))))
-                            .on_hover_text(e.name.as_str());
+                        ui.add(egui::Image::new((
+                            img.texture.id(),
+                            vec2(iw as f32 * s, EMOTE_H),
+                        )))
+                        .on_hover_text(e.name.as_str());
                     }
                     None => {
                         ui.label(RichText::new(e.name.as_str()).color(MUTED));

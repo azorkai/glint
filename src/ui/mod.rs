@@ -22,7 +22,11 @@ pub fn root(app: &mut App, ui: &mut egui::Ui) {
 
 fn top_bar(app: &mut App, ui: &mut egui::Ui) {
     egui::Panel::top("top_bar")
-        .frame(egui::Frame::new().fill(theme::BAR).inner_margin(egui::Margin::symmetric(12, 8)))
+        .frame(
+            egui::Frame::new()
+                .fill(theme::BAR)
+                .inner_margin(egui::Margin::symmetric(12, 8)),
+        )
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let logo = ui.add(

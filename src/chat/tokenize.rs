@@ -186,7 +186,11 @@ mod tests {
             text: text.into(),
             twitch_emotes: ranges
                 .iter()
-                .map(|(id, s, e)| TwitchEmoteRange { id: (*id).into(), start: *s, end: *e })
+                .map(|(id, s, e)| TwitchEmoteRange {
+                    id: (*id).into(),
+                    start: *s,
+                    end: *e,
+                })
                 .collect(),
             is_action: false,
             timestamp_ms: None,
@@ -243,7 +247,9 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         assert_eq!(t[2], Token::Text(" there ".into()));
-        assert!(matches!(&t[3], Token::Emote(e) if e.name == "OMEGALUL" && e.provider == Provider::SevenTv));
+        assert!(
+            matches!(&t[3], Token::Emote(e) if e.name == "OMEGALUL" && e.provider == Provider::SevenTv)
+        );
         assert_eq!(t[4], Token::Text(" end".into()));
     }
 

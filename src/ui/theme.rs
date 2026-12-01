@@ -22,8 +22,13 @@ pub fn apply(ctx: &egui::Context) {
         v.hyperlink_color = ACCENT;
         v.selection.bg_fill = ACCENT.linear_multiply(0.35);
         v.widgets.hovered.bg_stroke.color = ACCENT.linear_multiply(0.6);
-        style.text_styles.insert(TextStyle::Body, FontId::new(14.0, FontFamily::Proportional));
-        style.text_styles.insert(TextStyle::Small, FontId::new(11.5, FontFamily::Proportional));
+        style
+            .text_styles
+            .insert(TextStyle::Body, FontId::new(14.0, FontFamily::Proportional));
+        style.text_styles.insert(
+            TextStyle::Small,
+            FontId::new(11.5, FontFamily::Proportional),
+        );
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     });
 }
@@ -42,7 +47,9 @@ pub fn name_color(color: Option<[u8; 3]>, login: &str) -> Color32 {
             [64, 224, 208],
             [255, 154, 162],
         ];
-        let h = login.bytes().fold(5381u32, |h, c| h.wrapping_mul(33) ^ c as u32);
+        let h = login
+            .bytes()
+            .fold(5381u32, |h, c| h.wrapping_mul(33) ^ c as u32);
         PALETTE[h as usize % PALETTE.len()]
     });
     let luma = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;

@@ -116,7 +116,8 @@ impl ImageCache {
                 Ok(img) => {
                     let size = img.resolution();
                     let texture =
-                        self.ctx.load_texture(done.url.clone(), img, TextureOptions::LINEAR);
+                        self.ctx
+                            .load_texture(done.url.clone(), img, TextureOptions::LINEAR);
                     self.tick += 1;
                     let entry = Entry::Ready {
                         loaded: Loaded { texture, size },
@@ -125,7 +126,8 @@ impl ImageCache {
                     self.entries.insert(done.url, entry);
                 }
                 Err(_) => {
-                    self.entries.insert(done.url, Entry::Failed { at: Instant::now() });
+                    self.entries
+                        .insert(done.url, Entry::Failed { at: Instant::now() });
                 }
             }
         }
@@ -158,7 +160,10 @@ impl ImageCache {
     }
 
     pub fn len(&self) -> usize {
-        self.entries.values().filter(|e| matches!(e, Entry::Ready { .. })).count()
+        self.entries
+            .values()
+            .filter(|e| matches!(e, Entry::Ready { .. }))
+            .count()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -240,7 +245,13 @@ mod tests {
     fn feed(cache: &mut ImageCache, url: &str, w: u32, h: u32) {
         let img = decode(&png(w, h), 0).unwrap();
         cache.entries.insert(url.to_string(), Entry::Loading);
-        cache.tx.send(Done { url: url.to_string(), image: Ok(img) }).unwrap();
+        cache
+            .tx
+            .send(Done {
+                url: url.to_string(),
+                image: Ok(img),
+            })
+            .unwrap();
     }
 
     #[test]
@@ -308,9 +319,14 @@ mod tests {
     #[test]
     fn failed_urls_are_not_refetched_immediately() {
         let mut cache = ImageCache::new(egui::Context::default(), 4);
-        cache.entries.insert("bad".into(), Entry::Failed { at: Instant::now() });
+        cache
+            .entries
+            .insert("bad".into(), Entry::Failed { at: Instant::now() });
         assert!(cache.get("bad", 0).is_none());
-        assert!(matches!(cache.entries.get("bad"), Some(Entry::Failed { .. })));
+        assert!(matches!(
+            cache.entries.get("bad"),
+            Some(Entry::Failed { .. })
+        ));
     }
 
     #[test]
