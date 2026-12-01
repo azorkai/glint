@@ -70,9 +70,10 @@ Not yet (roadmap):
 
 ## Install
 
-Prebuilt packages are not published yet. Build from source (below), then:
-
-- **Windows**: put `libmpv-2.dll` next to `glint.exe` (see [libmpv on Windows](#libmpv-on-windows)).
+- **Windows**: download `glint-<version>-windows-x64.zip` from the
+  [latest release](https://github.com/azorkai/glint/releases/latest), extract it and run `glint.exe`
+  (`libmpv-2.dll` is included). Building yourself: put `libmpv-2.dll` next to `glint.exe` (see
+  [libmpv on Windows](#libmpv-on-windows)).
 - **macOS**: `brew install mpv` (glint looks in `/opt/homebrew/lib` and `/usr/local/lib`, and in
   `glint.app/Contents/Frameworks` for a bundled build).
 - **Linux**: install libmpv from your distribution, e.g. `sudo apt install libmpv2` (Debian/Ubuntu),
