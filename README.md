@@ -48,10 +48,13 @@ Working now:
 - **Watch without an account.** Channel name or URL -> live status, title, game, viewer count.
 - **Embedded video** via libmpv's render API (OpenGL): hardware decoding, source and transcoded
   qualities, volume / mute / pause, quality switcher, a low-latency mode.
-- **Chat** (read-only, anonymous): badges, name colors, Twitch emotes plus **7TV, BTTV and FFZ**
-  channel and global emotes, links, mentions, moderation (deleted messages and timeouts disappear).
-- **Home screen**: your locally saved follow list with live status and thumbnails, plus a
-  "live now" row. Right-click a card to follow or unfollow.
+- **Chat**: badges, name colors, Twitch emotes plus **7TV, BTTV and FFZ** channel and global
+  emotes, links, mentions, moderation (deleted messages and timeouts disappear). Read anonymously,
+  or send messages as yourself after signing in.
+- **Sign in with Twitch** (optional, OAuth device code): imports the channels you follow and lets
+  you chat. See [Sign in with Twitch](#sign-in-with-twitch).
+- **Home screen**: your follow list (saved locally, plus your Twitch follows when signed in) with
+  live status and thumbnails, plus a "live now" row. Right-click a card to follow or unfollow.
 - Fullscreen (`F` or double-click), play/pause (`Space`), mute (`M`), resizable chat, hide chat.
 - Memory-bounded caches: emotes are fetched at 1x, decoded off the UI thread, kept as small textures
   with LRU eviction; raw image bytes are never kept. Chat keeps the last 300 lines.
@@ -61,12 +64,63 @@ which glint plays like any other video.
 
 Not yet (roadmap):
 
-- Sign in with Twitch (OAuth device code) to import follows and send chat messages. The code has a
-  place for it (`src/auth.rs`, `FollowSource::Twitch`), nothing is wired yet.
+- Twitch emotes in your own sent messages (they show as text until Twitch echoes the message back
+  to others; 7TV / BTTV / FFZ emotes already render).
 - Animated emotes (first frame is shown today), emote picker, chat search.
 - Twitch low-latency HLS prefetch segments (needs a small local HLS proxy).
 - Direct3D 11 render path on Windows (libmpv supports it) to cut driver memory.
 - VODs and clips, multiple streams at once, picture-in-picture.
+
+## Sign in with Twitch
+
+Signing in is optional. Without an account glint plays streams, reads chat anonymously and keeps
+your follow list on your computer. Sign in when you want to:
+
+- import the channels you follow on Twitch (they appear under *Following* next to the ones you
+  added in glint, and are re-imported every 15 minutes while the home screen is open),
+- see which of them are live straight from your account,
+- send chat messages as yourself.
+
+Click **Sign in with Twitch** in the top right corner. glint shows a short code; open
+[twitch.tv/activate](https://www.twitch.tv/activate) (the **Open in browser** button does that),
+log in to Twitch there if needed, enter the code and approve. Your password never goes through
+glint. This is Twitch's OAuth device code flow for public apps: glint ships a public client id and
+no client secret.
+
+<p align="center">
+  <img src="docs/screens/offline-signin.png" alt="glint sign-in dialog with a device code" width="640">
+</p>
+
+glint asks for these scopes and nothing else:
+
+| Scope | Used for |
+|---|---|
+| `user:read:follows` | the channels you follow, and which of them are live |
+| `chat:read` | reading chat logged in as you |
+| `chat:edit` | sending chat messages |
+
+**Where the tokens are.** The access and refresh tokens are kept in your operating system's
+credential store (Windows Credential Manager, macOS Keychain, Secret Service on Linux) under the
+name `glint`. They are never written to `config.json` or to logs. glint validates the token at
+startup and every hour while it runs, refreshes it when it expires, and asks you to sign in again
+if Twitch no longer accepts it (Twitch expires an unused session of a public app after 30 days).
+
+**Signing out.** Click your name in the top right corner, then **Sign out**. glint revokes the token
+at Twitch, deletes it from the credential store, removes the imported follows (channels you added
+yourself stay) and reconnects chat anonymously. You can also remove glint's access on twitch.tv
+under *Settings > Connections*.
+
+Good to know:
+
+- Channels you follow on Twitch cannot be unfollowed from glint (Twitch's API has no unfollow);
+  unfollow them on twitch.tv and glint drops them at the next import.
+- Messages are sent over the same chat connection glint reads from. Slow mode is checked before a
+  message leaves; when Twitch refuses one (emote-only, followers-only, subscribers-only, a ban or
+  timeout, a duplicate) its reason is shown under the chat box. Of the chat commands only `/me` is
+  supported.
+- `GLINT_CLIENT_ID` replaces the built-in client id, e.g. for a fork: register an application of
+  type *Public* at [dev.twitch.tv](https://dev.twitch.tv/console/apps) (any OAuth redirect URL,
+  such as `http://localhost`, will do; the device flow does not use it).
 
 ## Install
 
@@ -125,18 +179,21 @@ GQL (public web client id) ──> channel info, playback access token, badges
 usher.ttvnw.net ─────────────> multivariant HLS playlist -> qualities
 libmpv (runtime-loaded) ─────> demux + (hardware) decode, renders into an OpenGL FBO
 egui paint callback ─────────> blits that FBO into the window, no CPU copy
-wss://irc-ws.chat.twitch.tv ─> anonymous IRC (justinfan), IRCv3 tags -> messages
+wss://irc-ws.chat.twitch.tv ─> IRC chat, anonymous (justinfan) or as you; IRCv3 tags -> messages
 7TV / BTTV / FFZ public APIs > emote sets; images fetched lazily, LRU texture cache
+id.twitch.tv (signed in) ────> device code sign-in, token validate / refresh / revoke
+api.twitch.tv/helix (signed in) > your profile, followed channels, followed live streams
 ```
 
 - `src/twitch`: GQL queries and usher playlist parsing (the same public flow
   [streamlink](https://github.com/streamlink/streamlink) uses).
 - `src/player`: minimal libmpv bindings (`libloading`) with an OpenGL and a software render path.
 - `src/chat`: IRCv3 parser, message model, WebSocket client with reconnect, tokenizer.
+- `src/auth`: device code sign-in, token life cycle, Helix calls, OS credential store.
 - `src/emotes`, `src/images`: emote providers and the texture cache.
 - `src/ui`, `src/app.rs`: egui views and app state. Blocking I/O on a few threads, no async runtime.
 
-Settings and the follow list live in one JSON file: `%APPDATA%\glint\config.json` on Windows,
+Settings and the follow list live in one JSON file (sign-in tokens do not, see above): `%APPDATA%\glint\config.json` on Windows,
 `~/.config/glint/config.json` on Linux, `~/Library/Application Support/glint/config.json` on macOS.
 glint has no telemetry and talks only to the services listed above.
 
@@ -151,8 +208,9 @@ About 280 MB working set while playing a 1080p60 stream with chat open (measured
 alone takes about 220 MB; most of the rest is the GPU driver and renderer.
 
 **Do I need a Twitch account?**
-No. Watching and reading chat work without signing in. Sign-in to import follows and send chat
-messages is on the roadmap.
+No. Watching streams and reading chat work without an account. Signing in is optional: it imports
+the channels you follow and lets you send chat messages (see
+[Sign in with Twitch](#sign-in-with-twitch)).
 
 **Does glint block ads?**
 No. Ad breaks play as Twitch serves them.
