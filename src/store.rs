@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// Where a followed channel came from. `Twitch` is reserved for the planned
-/// OAuth device-code import (see [`crate::auth`]); imported entries will be merged,
-/// never overwriting manual ones.
+/// Where a followed channel came from. `Twitch` entries are imported from the signed-in
+/// account (see [`crate::auth`]) and replaced on every sync; they are dropped on sign-out.
+/// A channel followed both ways stays `Manual`, so it survives signing out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum FollowSource {
@@ -23,6 +23,9 @@ pub struct Follow {
     pub login: String,
     #[serde(default)]
     pub source: FollowSource,
+    /// Display name as Twitch reported it (imported follows), for the offline list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,8 +71,61 @@ impl Config {
         self.follows.push(Follow {
             login: login.to_string(),
             source: FollowSource::Manual,
+            display_name: None,
         });
         true
+    }
+
+    /// Replace the imported follows with `list` (`(login, display_name)`), keeping manual ones.
+    /// Returns true if anything changed.
+    pub fn set_twitch_follows(&mut self, list: &[(String, String)]) -> bool {
+        let before = self.follows.clone();
+        let wanted: std::collections::HashSet<&str> =
+            list.iter().map(|(l, _)| l.as_str()).collect();
+        self.follows
+            .retain(|f| f.source == FollowSource::Manual || wanted.contains(f.login.as_str()));
+        for (login, name) in list {
+            match self.follows.iter_mut().find(|f| &f.login == login) {
+                Some(f) => {
+                    if f.source == FollowSource::Twitch || f.display_name.is_some() {
+                        f.display_name = Some(name.clone());
+                    }
+                }
+                None => self.follows.push(Follow {
+                    login: login.clone(),
+                    source: FollowSource::Twitch,
+                    display_name: Some(name.clone()),
+                }),
+            }
+        }
+        self.follows != before
+    }
+
+    /// Drop everything imported from Twitch (sign-out).
+    pub fn clear_twitch_follows(&mut self) {
+        self.follows.retain(|f| f.source == FollowSource::Manual);
+    }
+
+    /// Followed only through the Twitch account (glint cannot unfollow it).
+    pub fn is_twitch_follow(&self, login: &str) -> bool {
+        self.follows
+            .iter()
+            .any(|f| f.login == login && f.source == FollowSource::Twitch)
+    }
+
+    pub fn display_name(&self, login: &str) -> Option<&str> {
+        self.follows
+            .iter()
+            .find(|f| f.login == login)
+            .and_then(|f| f.display_name.as_deref())
+    }
+
+    pub fn manual_logins(&self) -> Vec<String> {
+        self.follows
+            .iter()
+            .filter(|f| f.source == FollowSource::Manual)
+            .map(|f| f.login.clone())
+            .collect()
     }
 
     pub fn unfollow(&mut self, login: &str) {
@@ -148,6 +204,35 @@ mod tests {
         assert_eq!(back, c);
         assert_eq!(back.logins(), vec!["bob".to_string()]);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn twitch_follows_merge_with_manual_ones() {
+        let mut c = Config::default();
+        c.follow("mine");
+        c.follow("both");
+        let list = |v: &[&str]| -> Vec<(String, String)> {
+            v.iter()
+                .map(|l| (l.to_string(), l.to_uppercase()))
+                .collect()
+        };
+        assert!(c.set_twitch_follows(&list(&["both", "tw1", "tw2"])));
+        assert_eq!(c.logins(), vec!["mine", "both", "tw1", "tw2"]);
+        assert!(!c.is_twitch_follow("both"), "manual wins");
+        assert!(c.is_twitch_follow("tw1"));
+        assert_eq!(c.display_name("tw1"), Some("TW1"));
+        assert!(
+            !c.set_twitch_follows(&list(&["both", "tw1", "tw2"])),
+            "no change"
+        );
+        // Unfollowed on Twitch: gone after the next sync; manual entries stay.
+        assert!(c.set_twitch_follows(&list(&["tw2"])));
+        assert_eq!(c.logins(), vec!["mine", "both", "tw2"]);
+        c.clear_twitch_follows();
+        assert_eq!(c.logins(), vec!["mine", "both"]);
+        assert_eq!(c.manual_logins(), vec!["mine", "both"]);
+        let json = serde_json::to_string(&c).unwrap();
+        assert!(!json.contains("display_name"), "{json}");
     }
 
     #[test]

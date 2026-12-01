@@ -96,9 +96,23 @@ pub enum ChatEvent {
     Joined {
         channel: String,
     },
-    /// ROOMSTATE: `room_id` is the broadcaster's Twitch user id.
+    /// ROOMSTATE: `room_id` is the broadcaster's Twitch user id. `modes` holds only the tags
+    /// this update carried (Twitch sends all of them on join, then only what changed).
     RoomState {
         room_id: Option<String>,
+        modes: RoomModes,
+    },
+    /// USERSTATE: our own badges and color in this channel (on join and after each sent message).
+    UserState(UserState),
+    /// Logged in as a Twitch user (after `001` on an authenticated connection).
+    Authenticated {
+        login: String,
+    },
+    /// Echo of a message we sent, confirmed by Twitch (IRC does not echo our own PRIVMSG).
+    Sent(ChatMessage),
+    /// Twitch refused a message we sent (slow mode, emote-only, banned, ...).
+    SendFailed {
+        reason: String,
     },
     Message(ChatMessage),
     /// CLEARCHAT: `None` clears the whole chat, `Some(login)` a single user's messages.
@@ -132,7 +146,9 @@ pub fn event_from_irc(msg: &IrcMessage, own_nick: &str) -> Option<ChatEvent> {
                 .tag("room-id")
                 .filter(|s| !s.is_empty())
                 .map(str::to_string),
+            modes: RoomModes::from_irc(msg),
         }),
+        "USERSTATE" => Some(ChatEvent::UserState(UserState::from_irc(msg))),
         "CLEARCHAT" => Some(ChatEvent::ClearChat {
             target_login: msg.params.get(1).filter(|s| !s.is_empty()).cloned(),
         }),
@@ -142,6 +158,126 @@ pub fn event_from_irc(msg: &IrcMessage, own_nick: &str) -> Option<ChatEvent> {
             .map(|id| ChatEvent::ClearMsg { id: id.to_string() }),
         "PRIVMSG" | "USERNOTICE" | "NOTICE" => ChatMessage::from_irc(msg).map(ChatEvent::Message),
         _ => None,
+    }
+}
+
+/// Chat room modes from ROOMSTATE. `None` = not part of this update.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RoomModes {
+    /// Seconds between messages; 0 = off.
+    pub slow: Option<u32>,
+    pub emote_only: Option<bool>,
+    /// -1 = off, 0 = any follower, N = followers of at least N minutes.
+    pub followers_only: Option<i32>,
+    pub subs_only: Option<bool>,
+    /// "Unique chat" (r9k): identical messages are refused.
+    pub unique: Option<bool>,
+}
+
+impl RoomModes {
+    pub fn from_irc(msg: &IrcMessage) -> RoomModes {
+        let flag = |k: &str| msg.tag(k).map(|v| v == "1");
+        RoomModes {
+            slow: msg.tag("slow").and_then(|v| v.parse().ok()),
+            emote_only: flag("emote-only"),
+            followers_only: msg.tag("followers-only").and_then(|v| v.parse().ok()),
+            subs_only: flag("subs-only"),
+            unique: flag("r9k"),
+        }
+    }
+
+    /// Apply a partial update.
+    pub fn merge(&mut self, update: &RoomModes) {
+        if update.slow.is_some() {
+            self.slow = update.slow;
+        }
+        if update.emote_only.is_some() {
+            self.emote_only = update.emote_only;
+        }
+        if update.followers_only.is_some() {
+            self.followers_only = update.followers_only;
+        }
+        if update.subs_only.is_some() {
+            self.subs_only = update.subs_only;
+        }
+        if update.unique.is_some() {
+            self.unique = update.unique;
+        }
+    }
+
+    /// Short labels for the modes that are on (`["Slow mode 30s", "Emote-only"]`).
+    pub fn labels(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(s) = self.slow.filter(|s| *s > 0) {
+            out.push(format!("Slow mode {s}s"));
+        }
+        if self.emote_only == Some(true) {
+            out.push("Emote-only".into());
+        }
+        match self.followers_only {
+            Some(0) => out.push("Followers-only".into()),
+            Some(m) if m > 0 => out.push(format!("Followers-only ({m} min)")),
+            _ => {}
+        }
+        if self.subs_only == Some(true) {
+            out.push("Subscribers-only".into());
+        }
+        if self.unique == Some(true) {
+            out.push("Unique chat".into());
+        }
+        out
+    }
+}
+
+/// Our own state in a channel, from USERSTATE.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct UserState {
+    pub display_name: String,
+    pub color: Option<[u8; 3]>,
+    pub badges: Vec<(String, String)>,
+    /// Id of the message this USERSTATE confirms (only after a PRIVMSG).
+    pub id: Option<String>,
+}
+
+impl UserState {
+    pub fn from_irc(msg: &IrcMessage) -> UserState {
+        UserState {
+            display_name: msg.tag("display-name").unwrap_or_default().to_string(),
+            color: msg.tag("color").and_then(parse_color),
+            badges: msg.tag("badges").map(parse_badges).unwrap_or_default(),
+            id: msg.tag("id").filter(|s| !s.is_empty()).map(str::to_string),
+        }
+    }
+
+    /// Broadcaster, moderators and VIPs are not limited by slow mode.
+    pub fn bypasses_slow_mode(&self) -> bool {
+        self.badges
+            .iter()
+            .any(|(set, _)| matches!(set.as_str(), "broadcaster" | "moderator" | "vip"))
+    }
+
+    /// Our own message as it would have arrived from someone else.
+    pub fn echo(&self, login: &str, raw_text: &str) -> ChatMessage {
+        let (text, is_action) = strip_action(raw_text);
+        ChatMessage {
+            id: self.id.clone(),
+            login: login.to_string(),
+            display_name: if self.display_name.is_empty() {
+                login.to_string()
+            } else {
+                self.display_name.clone()
+            },
+            color: self.color,
+            badges: self.badges.clone(),
+            text: text.to_string(),
+            twitch_emotes: Vec::new(),
+            is_action,
+            timestamp_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_millis() as i64),
+            kind: MsgKind::Normal,
+        }
     }
 }
 
@@ -325,12 +461,22 @@ mod tests {
         assert_eq!(
             ev("@room-id=12345;slow=0 :tmi.twitch.tv ROOMSTATE #chan"),
             Some(ChatEvent::RoomState {
-                room_id: Some("12345".into())
+                room_id: Some("12345".into()),
+                modes: RoomModes {
+                    slow: Some(0),
+                    ..Default::default()
+                }
             })
         );
         assert_eq!(
             ev("@slow=0 :tmi.twitch.tv ROOMSTATE #chan"),
-            Some(ChatEvent::RoomState { room_id: None })
+            Some(ChatEvent::RoomState {
+                room_id: None,
+                modes: RoomModes {
+                    slow: Some(0),
+                    ..Default::default()
+                }
+            })
         );
         assert_eq!(
             ev(":tmi.twitch.tv CLEARCHAT #chan"),
@@ -354,5 +500,46 @@ mod tests {
         ));
         assert_eq!(ev("PING :tmi.twitch.tv"), None);
         assert_eq!(ev(":tmi.twitch.tv CAP * ACK :twitch.tv/tags"), None);
+    }
+    #[test]
+    fn room_modes_full_and_partial() {
+        let full = parse(
+            "@emote-only=0;followers-only=10;r9k=0;room-id=1;slow=30;subs-only=0 :tmi.twitch.tv ROOMSTATE #c",
+        )
+        .unwrap();
+        let mut modes = RoomModes::from_irc(&full);
+        assert_eq!(modes.slow, Some(30));
+        assert_eq!(modes.followers_only, Some(10));
+        assert_eq!(modes.emote_only, Some(false));
+        assert_eq!(
+            modes.labels(),
+            vec!["Slow mode 30s", "Followers-only (10 min)"]
+        );
+        let upd = parse("@emote-only=1;room-id=1 :tmi.twitch.tv ROOMSTATE #c").unwrap();
+        modes.merge(&RoomModes::from_irc(&upd));
+        assert_eq!(modes.emote_only, Some(true));
+        assert_eq!(modes.slow, Some(30), "untouched by a partial update");
+        let off = parse("@followers-only=-1;slow=0 :tmi.twitch.tv ROOMSTATE #c").unwrap();
+        modes.merge(&RoomModes::from_irc(&off));
+        assert_eq!(modes.labels(), vec!["Emote-only"]);
+    }
+
+    #[test]
+    fn userstate_and_echo() {
+        let m = parse(
+            "@badges=vip/1;color=#00FF7F;display-name=Viewer;emote-sets=0;id=abc;mod=0 :tmi.twitch.tv USERSTATE #c",
+        )
+        .unwrap();
+        let Some(ChatEvent::UserState(us)) = event_from_irc(&m, "viewer") else {
+            panic!("not a USERSTATE event")
+        };
+        assert!(us.bypasses_slow_mode());
+        assert_eq!(us.id.as_deref(), Some("abc"));
+        let echo = us.echo("viewer", "\u{1}ACTION waves\u{1}");
+        assert_eq!(echo.display_name, "Viewer");
+        assert_eq!(echo.text, "waves");
+        assert!(echo.is_action);
+        assert_eq!(echo.color, Some([0, 0xFF, 0x7F]));
+        assert!(!UserState::default().bypasses_slow_mode());
     }
 }

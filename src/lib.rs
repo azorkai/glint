@@ -3,11 +3,11 @@
 //! Layout:
 //! - [`twitch`]  GQL metadata, playback token, usher HLS playlist parsing.
 //! - [`player`]  libmpv (loaded at runtime) + OpenGL / software render paths.
-//! - [`chat`]    anonymous IRC-over-WebSocket chat reader and message model.
+//! - [`chat`]    IRC-over-WebSocket chat (anonymous or signed in) and message model.
 //! - [`emotes`]  Twitch / 7TV / BTTV / FFZ emote sets.
 //! - [`images`]  memory-bounded texture cache for emotes, badges, thumbnails.
 //! - [`store`]   locally saved follow list and settings.
-//! - [`auth`]    (planned) OAuth device-code login; not wired yet.
+//! - [`auth`]    Sign in with Twitch (OAuth device code), Helix, OS keychain.
 //! - [`ui`]      egui views.
 
 pub mod app;

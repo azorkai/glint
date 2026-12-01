@@ -3,13 +3,16 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use anyhow::anyhow;
 
+use crate::auth::helix::HelixUser;
+use crate::auth::{self, Account, DeviceCode};
 use crate::chat::tokenize::{Token, tokenize};
-use crate::chat::{ChatClient, ChatEvent, ChatMessage};
+use crate::chat::{ChatAuth, ChatClient, ChatEvent, ChatMessage, RoomModes, UserState};
 use crate::emotes::{self, EmoteRef, EmoteSet};
 use crate::images::ImageCache;
 use crate::player::{GetProcAddress, Player, PlayerOptions};
@@ -20,6 +23,8 @@ use crate::{net, ui};
 /// Max chat lines kept per channel. Older lines are dropped.
 pub const MAX_CHAT_LINES: usize = 300;
 const HOME_REFRESH: Duration = Duration::from_secs(60);
+/// How often the Twitch follow list is re-imported while the home screen is open.
+const FOLLOW_SYNC: Duration = Duration::from_secs(15 * 60);
 
 /// How video frames reach the screen.
 pub enum Video {
@@ -62,6 +67,63 @@ pub(crate) enum Msg {
         login: String,
         ev: ChatEvent,
     },
+    AuthRestored(Result<Option<Arc<Account>>, String>),
+    SignInCode {
+        attempt: u64,
+        code: DeviceCode,
+    },
+    SignInFinished {
+        attempt: u64,
+        result: Result<(Arc<Account>, bool), String>,
+    },
+    Profile(Result<HelixUser, String>),
+    TwitchFollows(Result<Vec<(String, String)>, String>),
+    SessionExpired(String),
+}
+
+/// The sign-in dialog. `None` in [`Auth::dialog`] means closed.
+#[derive(Debug, Clone)]
+pub enum SignInDialog {
+    /// Waiting for Twitch to hand out a code.
+    Requesting,
+    /// Showing the code until the user approves it in a browser.
+    Code {
+        code: DeviceCode,
+        expires_at: Instant,
+        copied: bool,
+    },
+    Failed(String),
+}
+
+/// Twitch account state.
+#[derive(Default)]
+pub struct Auth {
+    pub account: Option<Arc<Account>>,
+    pub profile: Option<HelixUser>,
+    pub dialog: Option<SignInDialog>,
+    /// Shown next to the sign-in button (e.g. "session ended").
+    pub notice: Option<String>,
+    /// Restoring the keychain session at startup.
+    pub restoring: bool,
+    validator: Option<auth::Validator>,
+    cancel: Option<Arc<AtomicBool>>,
+    attempt: u64,
+    last_follow_sync: Option<Instant>,
+}
+
+impl Auth {
+    pub fn signed_in(&self) -> bool {
+        self.account.is_some()
+    }
+
+    /// Name for the top bar.
+    pub fn display_name(&self) -> String {
+        self.profile
+            .as_ref()
+            .map(|p| p.display_name.clone())
+            .or_else(|| self.account.as_ref().and_then(|a| a.login()))
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Default)]
@@ -92,6 +154,17 @@ pub struct Watch {
     /// `set/version` -> image url
     pub badges: HashMap<String, String>,
     pub messages_seen: u64,
+    /// Set while the chat connection is logged in as the user.
+    pub chat_login: Option<String>,
+    /// Joined and room state known: messages can be sent.
+    pub chat_ready: bool,
+    pub room: RoomModes,
+    /// Our USERSTATE in this room (badges decide slow-mode exemption).
+    pub me: Option<UserState>,
+    /// The chat box.
+    pub draft: String,
+    pub send_error: Option<String>,
+    pub last_sent: Option<Instant>,
 }
 
 pub struct App {
@@ -112,6 +185,7 @@ pub struct App {
     /// `set/version` -> image url
     pub global_badges: HashMap<String, String>,
     pub search: String,
+    pub auth: Auth,
     pub(crate) fullscreen: bool,
     /// False in offline UI tests: no fetches, no chat connections.
     network: bool,
@@ -125,6 +199,7 @@ impl App {
         let mut app = Self::new_offline(ctx, cfg, cfg_path, video);
         app.network = true;
         app.fetch_globals();
+        app.restore_session();
         app.refresh_home();
         app
     }
@@ -155,6 +230,7 @@ impl App {
             global_emotes: EmoteSet::default(),
             global_badges: HashMap::new(),
             search: String::new(),
+            auth: Auth::default(),
             fullscreen: false,
             network: false,
             gl_test: None,
@@ -191,16 +267,242 @@ impl App {
         }
     }
 
+    /// Live status of the follow list and the "Live now" row. Signed in, the live follows come
+    /// from Helix (`/streams/followed`); manual follows that are not followed on Twitch, and
+    /// everything when Helix fails, come from GQL as before.
     pub fn refresh_home(&mut self) {
         self.home.loading = true;
         self.home.last_refresh = Some(Instant::now());
         let logins = self.cfg.logins();
-        if !logins.is_empty() {
-            self.send_later(move || {
+        let manual = self.cfg.manual_logins();
+        match self.auth.account.clone() {
+            Some(acc) => self.send_later(move || {
+                Msg::Follows(follow_status(&acc, &logins, &manual).map_err(|e| format!("{e:#}")))
+            }),
+            None if !logins.is_empty() => self.send_later(move || {
                 Msg::Follows(twitch::gql::channels(&logins).map_err(|e| format!("{e:#}")))
-            });
+            }),
+            None => {}
         }
         self.send_later(|| Msg::Top(twitch::gql::top_streams(24).map_err(|e| format!("{e:#}"))));
+    }
+
+    fn expiry_notifier(&self) -> impl Fn(String) + Send + Sync + 'static {
+        let tx = self.tx.clone();
+        let ctx = self.ctx.clone();
+        move |reason| {
+            let _ = tx.send(Msg::SessionExpired(reason));
+            ctx.request_repaint();
+        }
+    }
+
+    /// Startup: load the keychain session and validate it (refreshing if needed).
+    fn restore_session(&mut self) {
+        let cid = auth::client_id();
+        self.auth.restoring = true;
+        let notify = self.expiry_notifier();
+        self.send_later(move || {
+            let r = Account::restore(
+                Arc::new(auth::http::UreqHttp),
+                Arc::new(auth::keychain::KeyringStore::default()),
+                &cid,
+                notify,
+            );
+            Msg::AuthRestored(r.map(|o| o.map(Arc::new)).map_err(|e| format!("{e:#}")))
+        });
+    }
+
+    /// Open the sign-in dialog and start the device flow on its own thread (it can wait for
+    /// the user for up to the code's lifetime, so it does not take a pool worker).
+    pub fn begin_sign_in(&mut self) {
+        self.cancel_sign_in();
+        let cid = auth::client_id();
+        if !auth::is_configured(&cid) {
+            self.auth.dialog = Some(SignInDialog::Failed(
+                "Sign-in is not available in this build: it has no Twitch client id. \
+                 Set GLINT_CLIENT_ID to the id of a Twitch application of type \"Public\"."
+                    .into(),
+            ));
+            return;
+        }
+        self.auth.dialog = Some(SignInDialog::Requesting);
+        self.auth.notice = None;
+        if !self.network {
+            return;
+        }
+        self.auth.attempt += 1;
+        let attempt = self.auth.attempt;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.auth.cancel = Some(cancel.clone());
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        let notify = self.expiry_notifier();
+        let spawned = std::thread::Builder::new()
+            .name("glint-signin".into())
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                let code_tx = tx.clone();
+                let code_ctx = ctx.clone();
+                let result = auth::sign_in(
+                    Arc::new(auth::http::UreqHttp),
+                    Arc::new(auth::keychain::KeyringStore::default()),
+                    &cid,
+                    &mut auth::oauth::RealClock::new(cancel),
+                    move |code| {
+                        let _ = code_tx.send(Msg::SignInCode { attempt, code });
+                        code_ctx.request_repaint();
+                    },
+                    notify,
+                );
+                let result = match result {
+                    Ok(auth::SignIn::Done { account, saved }) => Ok((account, saved)),
+                    Ok(auth::SignIn::Expired) => {
+                        Err("The code expired before it was approved. Get a new code.".into())
+                    }
+                    Ok(auth::SignIn::Denied) => Err("The sign-in was declined on Twitch.".into()),
+                    Ok(auth::SignIn::Cancelled) => Err(String::new()),
+                    Err(e) => Err(format!("{e:#}")),
+                };
+                let _ = tx.send(Msg::SignInFinished { attempt, result });
+                ctx.request_repaint();
+            });
+        if let Err(e) = spawned {
+            self.auth.dialog = Some(SignInDialog::Failed(format!("cannot start sign-in: {e}")));
+        }
+    }
+
+    /// Close the dialog and stop polling.
+    pub fn cancel_sign_in(&mut self) {
+        if let Some(c) = self.auth.cancel.take() {
+            c.store(true, Ordering::SeqCst);
+        }
+        self.auth.dialog = None;
+    }
+
+    fn on_signed_in(&mut self, account: Arc<Account>) {
+        self.auth.validator = Some(auth::spawn_validator(account.clone()));
+        self.auth.account = Some(account.clone());
+        self.auth.profile = None;
+        self.send_later(move || Msg::Profile(account.me().map_err(|e| e.to_string())));
+        self.sync_twitch_follows();
+        self.restart_chat();
+        self.refresh_home();
+    }
+
+    /// Re-import the follow list from Twitch.
+    pub fn sync_twitch_follows(&mut self) {
+        let Some(acc) = self.auth.account.clone() else {
+            return;
+        };
+        self.auth.last_follow_sync = Some(Instant::now());
+        self.send_later(move || {
+            Msg::TwitchFollows(
+                acc.followed_channels()
+                    .map(|v| {
+                        v.into_iter()
+                            .map(|c| (c.broadcaster_login, c.broadcaster_name))
+                            .collect()
+                    })
+                    .map_err(|e| e.to_string()),
+            )
+        });
+    }
+
+    /// Sign out: forget the session (keychain entry deleted now), revoke the token in the
+    /// background, drop imported follows, reconnect chat anonymously.
+    pub fn sign_out(&mut self) {
+        self.cancel_sign_in();
+        if let Some(acc) = self.auth.account.take()
+            && let Some(token) = acc.end_session()
+            && self.network
+        {
+            net::spawn(move || acc.revoke(&token));
+        }
+        self.auth.validator = None;
+        self.auth.profile = None;
+        self.auth.notice = None;
+        self.cfg.clear_twitch_follows();
+        let keep = self.cfg.logins();
+        self.home.follows.retain(|l, _| keep.contains(l));
+        self.save_config();
+        self.restart_chat();
+        self.refresh_home();
+    }
+
+    fn on_session_expired(&mut self, reason: String) {
+        log::warn!("Twitch session ended: {reason}");
+        self.auth.account = None;
+        self.auth.validator = None;
+        self.auth.profile = None;
+        self.auth.notice = Some("Your Twitch session ended. Sign in again.".into());
+        self.restart_chat();
+        self.refresh_home();
+    }
+
+    fn connect_chat(&self, login: &str) -> Option<ChatClient> {
+        if !self.network {
+            return None;
+        }
+        let tx = self.tx.clone();
+        let ctx = self.ctx.clone();
+        let chat_login = login.to_string();
+        let auth = self.auth.account.clone().map(|a| a as Arc<dyn ChatAuth>);
+        Some(ChatClient::connect_with(login, auth, move |ev| {
+            let _ = tx.send(Msg::Chat {
+                login: chat_login.clone(),
+                ev,
+            });
+            ctx.request_repaint();
+        }))
+    }
+
+    /// Reconnect chat of the open channel (after signing in or out). Lines are kept.
+    fn restart_chat(&mut self) {
+        let Some(login) = self.watch.as_ref().map(|w| w.login.clone()) else {
+            return;
+        };
+        let chat = self.connect_chat(&login);
+        if let Some(w) = self.watch.as_mut() {
+            if let Some(old) = w.chat.take() {
+                old.stop();
+            }
+            w.chat = chat;
+            w.chat_status = "connecting...".into();
+            w.chat_login = None;
+            w.chat_ready = false;
+            w.me = None;
+            w.send_error = None;
+        }
+    }
+
+    /// Send what is in the chat box.
+    pub fn send_chat(&mut self) {
+        let signed_in = self.auth.signed_in();
+        let Some(w) = self.watch.as_mut() else { return };
+        if !signed_in {
+            w.send_error = Some("Sign in with Twitch to chat.".into());
+            return;
+        }
+        if w.chat_login.is_none() || !w.chat_ready {
+            w.send_error = Some("Chat is still connecting. Try again in a moment.".into());
+            return;
+        }
+        match crate::chat::outgoing(
+            &w.draft,
+            &w.room,
+            w.me.as_ref(),
+            w.last_sent.map(|t| t.elapsed()),
+        ) {
+            Ok(line) => {
+                if let Some(c) = &w.chat {
+                    c.send_message(&line);
+                }
+                w.last_sent = Some(Instant::now());
+                w.draft.clear();
+                w.send_error = None;
+            }
+            Err(e) if e.is_empty() => {}
+            Err(e) => w.send_error = Some(e),
+        }
     }
 
     pub fn follow(&mut self, login: &str) {
@@ -221,18 +523,7 @@ impl App {
         let login = login.to_string();
         self.close_channel();
         self.screen = Screen::Watch;
-        let chat = self.network.then(|| {
-            let tx = self.tx.clone();
-            let ctx = self.ctx.clone();
-            let chat_login = login.clone();
-            ChatClient::connect(&login, move |ev| {
-                let _ = tx.send(Msg::Chat {
-                    login: chat_login.clone(),
-                    ev,
-                });
-                ctx.request_repaint();
-            })
-        });
+        let chat = self.connect_chat(&login);
         self.watch = Some(Watch {
             login: login.clone(),
             info: None,
@@ -246,6 +537,13 @@ impl App {
             emotes: EmoteSet::default(),
             badges: HashMap::new(),
             messages_seen: 0,
+            chat_login: None,
+            chat_ready: false,
+            room: RoomModes::default(),
+            me: None,
+            draft: String::new(),
+            send_error: None,
+            last_sent: None,
         });
         let l = login.clone();
         self.send_later(move || {
@@ -449,10 +747,96 @@ impl App {
                     }
                 }
                 Msg::Chat { login, ev } => self.on_chat(&login, ev),
+                Msg::AuthRestored(r) => {
+                    self.auth.restoring = false;
+                    match r {
+                        Ok(Some(acc)) if self.auth.account.is_none() => self.on_signed_in(acc),
+                        Ok(_) => {}
+                        Err(e) => log::warn!("Twitch session: {e}"),
+                    }
+                }
+                Msg::SignInCode { attempt, code } => {
+                    if attempt == self.auth.attempt
+                        && matches!(self.auth.dialog, Some(SignInDialog::Requesting))
+                    {
+                        let expires_at = Instant::now() + Duration::from_secs(code.expires_in);
+                        log::info!(
+                            "sign-in: device code received (expires in {} s)",
+                            code.expires_in
+                        );
+                        self.auth.dialog = Some(SignInDialog::Code {
+                            code,
+                            expires_at,
+                            copied: false,
+                        });
+                    }
+                }
+                Msg::SignInFinished { attempt, result } => {
+                    if attempt != self.auth.attempt {
+                        continue;
+                    }
+                    self.auth.cancel = None;
+                    match result {
+                        Ok((acc, saved)) => {
+                            self.auth.dialog = None;
+                            if !saved {
+                                self.auth.notice = Some(
+                                    "Signed in, but the OS keychain could not store the \
+                                     session: you will have to sign in again next time."
+                                        .into(),
+                                );
+                            }
+                            self.on_signed_in(acc);
+                        }
+                        Err(e) if e.is_empty() => self.auth.dialog = None,
+                        Err(e) => {
+                            if self.auth.dialog.is_some() {
+                                self.auth.dialog = Some(SignInDialog::Failed(e));
+                            }
+                        }
+                    }
+                }
+                Msg::Profile(r) => match r {
+                    Ok(p) if self.auth.signed_in() => self.auth.profile = Some(p),
+                    Ok(_) => {}
+                    Err(e) => log::warn!("Twitch profile: {e}"),
+                },
+                Msg::TwitchFollows(r) => match r {
+                    Ok(list) if self.auth.signed_in() => {
+                        log::info!("imported {} follows from Twitch", list.len());
+                        if self.cfg.set_twitch_follows(&list) {
+                            self.save_config();
+                            self.refresh_home();
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        log::warn!("Twitch follows: {e}");
+                        self.home.error = Some(format!("Could not import follows: {e}"));
+                    }
+                },
+                Msg::SessionExpired(reason) => match &self.auth.account {
+                    // Only the current account counts (an old one may report late).
+                    Some(a) if !a.is_signed_in() => self.on_session_expired(reason),
+                    None if self.auth.restoring => {
+                        self.auth.notice = Some("Your Twitch session ended. Sign in again.".into())
+                    }
+                    _ => {}
+                },
             }
         }
         if retokenize {
             self.retokenize();
+        }
+        if self.network
+            && self.screen == Screen::Home
+            && self.auth.signed_in()
+            && self
+                .auth
+                .last_follow_sync
+                .is_none_or(|t| t.elapsed() > FOLLOW_SYNC)
+        {
+            self.sync_twitch_follows();
         }
         if self.network
             && self.screen == Screen::Home
@@ -478,15 +862,23 @@ impl App {
             return;
         }
         let tokens = match &ev {
-            ChatEvent::Message(m) => Some(tokenize(m, &|n| self.lookup_emote(n))),
+            ChatEvent::Message(m) | ChatEvent::Sent(m) => {
+                Some(tokenize(m, &|n| self.lookup_emote(n)))
+            }
             _ => None,
         };
         let Some(w) = self.watch.as_mut() else { return };
         match ev {
             ChatEvent::Connected => w.chat_status = "connected".into(),
+            ChatEvent::Authenticated { login } => w.chat_login = Some(login),
             ChatEvent::Joined { .. } => w.chat_status = "joined".into(),
-            ChatEvent::RoomState { .. } => {}
-            ChatEvent::Message(msg) => {
+            ChatEvent::RoomState { modes, .. } => {
+                w.room.merge(&modes);
+                w.chat_ready = true;
+            }
+            ChatEvent::UserState(us) => w.me = Some(us),
+            ChatEvent::SendFailed { reason } => w.send_error = Some(reason),
+            ChatEvent::Message(msg) | ChatEvent::Sent(msg) => {
                 w.messages_seen += 1;
                 w.lines.push_back(ChatLine {
                     msg,
@@ -504,7 +896,9 @@ impl App {
                 w.lines.retain(|l| l.msg.id.as_deref() != Some(id.as_str()))
             }
             ChatEvent::Disconnected { reason } => {
-                w.chat_status = format!("reconnecting ({reason})")
+                w.chat_status = format!("reconnecting ({reason})");
+                w.chat_login = None;
+                w.chat_ready = false;
             }
         }
     }
@@ -522,6 +916,41 @@ impl App {
         if let Some(p) = self.player.take() {
             p.destroy_gl(gl);
             drop(p);
+        }
+    }
+}
+
+/// Live status for the home screen while signed in (runs on the net pool).
+fn follow_status(
+    acc: &Account,
+    all: &[String],
+    manual: &[String],
+) -> anyhow::Result<Vec<ChannelInfo>> {
+    match acc.followed_streams() {
+        Ok(mut live) => {
+            let seen: std::collections::HashSet<String> =
+                live.iter().map(|c| c.login.clone()).collect();
+            // Manual follows the account does not follow on Twitch: GQL as when signed out.
+            let rest: Vec<String> = manual
+                .iter()
+                .filter(|l| !seen.contains(*l))
+                .cloned()
+                .collect();
+            if !rest.is_empty() {
+                match twitch::gql::channels(&rest) {
+                    Ok(v) => live.extend(v),
+                    Err(e) => log::warn!("follow status (GQL): {e:#}"),
+                }
+            }
+            Ok(live)
+        }
+        Err(e) => {
+            log::warn!("followed streams (Helix): {e}; using GQL");
+            if all.is_empty() {
+                Ok(Vec::new())
+            } else {
+                twitch::gql::channels(all)
+            }
         }
     }
 }

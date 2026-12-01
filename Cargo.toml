@@ -27,6 +27,8 @@ log = "0.4"
 anyhow = "1"
 env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
 rand = "0.9"
+# OS credential store for the Twitch tokens (Credential Manager / Keychain / Secret Service).
+keyring = "4"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

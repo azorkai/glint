@@ -224,6 +224,148 @@ fn offline_watch() {
     assert_eq!(app.watch.as_ref().unwrap().lines.len(), 4);
 }
 
+/// The sign-in dialog with a fake device code: no network, no keychain.
+#[test]
+fn offline_sign_in_dialog() {
+    use egui_kittest::kittest::Queryable as _;
+    use glint::app::SignInDialog;
+    use glint::auth::DeviceCode;
+
+    let _gpu = gpu_lock();
+    let mut h = harness();
+    let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
+    app.auth.dialog = Some(SignInDialog::Code {
+        code: DeviceCode {
+            device_code: "fake-device-code".into(),
+            user_code: "WDJBMJHT".into(),
+            verification_uri: "https://www.twitch.tv/activate?public=true&device-code=WDJBMJHT"
+                .into(),
+            expires_in: 1800,
+            interval: 5,
+        },
+        expires_at: Instant::now() + Duration::from_secs(1799),
+        copied: false,
+    });
+    *h.state_mut() = Some(app);
+    h.run_steps(4);
+    assert!(h.query_by_label("WDJBMJHT").is_some(), "code not shown");
+    assert!(h.query_by_label("Copy code").is_some());
+    assert!(h.query_by_label("Open in browser").is_some());
+    // Dialog heading plus the top-bar button behind the modal.
+    assert_eq!(h.query_all_by_label("Sign in with Twitch").count(), 2);
+    let img = save(&mut h, "offline-signin.png");
+    assert_has_content(&img);
+
+    // "Copy code" marks the dialog as copied; "Cancel" closes it.
+    h.get_by_label("Copy code").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Copied").is_some());
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert!(h.state().as_ref().unwrap().auth.dialog.is_none());
+}
+
+/// Signed-out chat panel shows the sign-in hint; the composer appears only when signed in.
+#[test]
+fn offline_chat_signed_out_hint() {
+    use egui_kittest::kittest::Queryable as _;
+
+    let _gpu = gpu_lock();
+    let mut h = harness();
+    let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
+    app.open_channel("betacodes");
+    *h.state_mut() = Some(app);
+    h.run_steps(3);
+    assert!(h.query_by_label("Sign in to chat").is_some());
+    assert!(h.query_by_label("Send a message").is_none());
+}
+
+/// Signed in (fake session, in-memory keychain, no network): name in the top bar, chat box,
+/// room modes, our own echoed message and a refusal.
+#[test]
+fn offline_watch_signed_in() {
+    use egui_kittest::kittest::Queryable as _;
+    use glint::auth::helix::HelixUser;
+    use glint::auth::keychain::MemoryStore;
+    use glint::auth::{Account, StoredSession};
+    use glint::chat::{RoomModes, UserState};
+    use std::sync::Arc;
+
+    let _gpu = gpu_lock();
+    let mut h = harness();
+    let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
+    let session = StoredSession {
+        access_token: "fake".into(),
+        refresh_token: "fake".into(),
+        login: "glint_viewer".into(),
+        user_id: "1".into(),
+    };
+    app.auth.account = Some(Arc::new(Account::new(
+        Arc::new(glint::auth::http::UreqHttp),
+        Arc::new(MemoryStore::default()),
+        "test",
+        session,
+        |_| {},
+    )));
+    app.auth.profile = Some(HelixUser {
+        id: "1".into(),
+        login: "glint_viewer".into(),
+        display_name: "Glint_Viewer".into(),
+        profile_image_url: String::new(),
+    });
+    app.open_channel("betacodes");
+    let me = UserState {
+        display_name: "Glint_Viewer".into(),
+        color: Some([120, 200, 255]),
+        badges: vec![],
+        id: None,
+    };
+    if let Some(w) = app.watch.as_mut() {
+        w.info = Some(channel(
+            "betacodes",
+            Some((
+                "Writing a video player in Rust",
+                "Software and Game Development",
+                830,
+            )),
+        ));
+        w.resolving = false;
+        w.chat_status = "joined".into();
+        w.chat_login = Some("glint_viewer".into());
+        w.chat_ready = true;
+        w.room = RoomModes {
+            slow: Some(30),
+            followers_only: Some(10),
+            ..Default::default()
+        };
+        w.me = Some(me.clone());
+    }
+    app.inject_chat(ChatEvent::Message(msg(
+        "viewer_one",
+        None,
+        &[],
+        "hello chat",
+    )));
+    app.inject_chat(ChatEvent::Sent(me.echo("glint_viewer", "hi from glint")));
+    app.inject_chat(ChatEvent::SendFailed {
+        reason: "This room is in slow mode and you are sending messages too quickly.".into(),
+    });
+    *h.state_mut() = Some(app);
+    h.run_steps(4);
+    assert!(h.query_by_label("Glint_Viewer").is_some(), "top bar name");
+    assert!(
+        h.query_by_label("Slow mode 30s  |  Followers-only (10 min)")
+            .is_some()
+    );
+    assert!(h.query_by_label("Sign in to chat").is_none());
+    let img = save(&mut h, "offline-watch-signed-in.png");
+    assert_has_content(&img);
+    let app = h.state().as_ref().unwrap();
+    let w = app.watch.as_ref().unwrap();
+    assert_eq!(w.lines.len(), 2);
+    assert_eq!(w.lines[1].msg.text, "hi from glint");
+}
+
 /// Steps the harness for up to `max`, sleeping between frames, until `done` is true.
 fn pump_until(
     h: &mut Harness<'_, Option<App>>,
@@ -308,4 +450,51 @@ fn live_screens() {
     }
     assert!(w.messages_seen >= 1, "no chat messages parsed");
     assert!(st.width > 0, "no video");
+}
+
+/// Real device-code request against id.twitch.tv, shown in the real dialog. Needs a client id
+/// (`GLINT_CLIENT_ID` or the built-in one). The code is never printed; set `GLINT_SIGNIN_SHOT`
+/// to a path outside the repository to save a screenshot of the dialog. Nothing is approved:
+/// the dialog is cancelled, so the code simply expires.
+#[test]
+#[ignore = "network: requests a real device code from Twitch"]
+fn live_sign_in_code() {
+    use glint::app::SignInDialog;
+    let _gpu = gpu_lock();
+    let mut h = harness();
+    let app = App::new(h.ctx.clone(), quiet_config(), None, Video::Disabled);
+    *h.state_mut() = Some(app);
+    h.state_mut().as_mut().unwrap().begin_sign_in();
+    let shown = pump_until(&mut h, Duration::from_secs(20), |a| {
+        !matches!(a.auth.dialog, Some(SignInDialog::Requesting))
+    });
+    assert!(shown, "no answer from Twitch within 20 s");
+    let state = h.state().as_ref().unwrap().auth.dialog.clone();
+    match &state {
+        Some(SignInDialog::Code { code, .. }) => {
+            println!(
+                "device code received: {} characters, expires in {} s, poll interval {} s, \
+                 verification uri on twitch.tv: {}",
+                code.user_code.len(),
+                code.expires_in,
+                code.interval,
+                code.verification_uri
+                    .starts_with("https://www.twitch.tv/activate")
+            );
+            h.run_steps(2);
+            if let Some(p) = std::env::var_os("GLINT_SIGNIN_SHOT") {
+                let mut img = h.render().expect("render");
+                let (w, hh) = img.dimensions();
+                img = image::imageops::crop_imm(&img, 8, 8, w - 16, hh - 16).to_image();
+                img.save(&p).expect("save");
+                println!("wrote {}", std::path::Path::new(&p).display());
+            }
+        }
+        other => println!("dialog state: {other:?}"),
+    }
+    h.state_mut().as_mut().unwrap().cancel_sign_in();
+    assert!(
+        matches!(state, Some(SignInDialog::Code { .. })),
+        "Twitch did not hand out a code"
+    );
 }

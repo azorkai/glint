@@ -1,5 +1,6 @@
 //! egui views.
 
+mod account;
 mod chat;
 mod home;
 pub mod theme;
@@ -18,6 +19,7 @@ pub fn root(app: &mut App, ui: &mut egui::Ui) {
         Screen::Home => home::show(app, ui),
         Screen::Watch => watch::show(app, ui),
     }
+    account::dialog(app, ui);
 }
 
 fn top_bar(app: &mut App, ui: &mut egui::Ui) {
@@ -57,13 +59,15 @@ fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                         app.follow(&l);
                     }
                 }
-                // Only meaningful for the real app (tests run inside a much bigger process).
-                if matches!(app.video, crate::app::Video::Gl(_)) {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    account::top_bar_widget(app, ui);
+                    // Only meaningful for the real app (tests run inside a much bigger process).
+                    if matches!(app.video, crate::app::Video::Gl(_)) {
+                        ui.add_space(8.0);
                         ui.label(RichText::new(memory_label()).small().color(theme::MUTED))
                             .on_hover_text("Memory used by glint (working set)");
-                    });
-                }
+                    }
+                });
             });
         });
 }

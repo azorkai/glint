@@ -73,6 +73,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
     let login = w.login.clone();
     let info = w.info.clone();
     let following = app.cfg.is_following(&login);
+    let on_twitch = app.auth.signed_in() && app.cfg.is_twitch_follow(&login);
     let mut toggle_follow = false;
     let stats = app
         .player
@@ -102,9 +103,14 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             // Right side first so the title truncates at the remaining width.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = if following { "Unfollow" } else { "Follow" };
-                if ui.button(label).clicked() {
-                    toggle_follow = true;
+                if on_twitch {
+                    ui.add_enabled(false, egui::Button::new("Following"))
+                        .on_disabled_hover_text("Followed on Twitch: unfollow on twitch.tv");
+                } else {
+                    let label = if following { "Unfollow" } else { "Follow" };
+                    if ui.button(label).clicked() {
+                        toggle_follow = true;
+                    }
                 }
                 if let Some(info) = stats {
                     ui.label(RichText::new(info).small().color(MUTED));

@@ -56,6 +56,14 @@ fn sections(app: &mut App, ui: &mut egui::Ui) -> Option<Action> {
     ui.horizontal(|ui| {
         ui.heading(RichText::new("Following").strong());
         ui.label(RichText::new(format!("{} live", live.len())).color(MUTED));
+        if app.auth.signed_in() {
+            ui.label(
+                RichText::new("synced with your Twitch account")
+                    .small()
+                    .color(MUTED),
+            )
+            .on_hover_text("Channels you follow on Twitch, plus the ones you added in glint");
+        }
         if app.home.loading {
             ui.spinner();
         }
@@ -65,9 +73,12 @@ fn sections(app: &mut App, ui: &mut egui::Ui) -> Option<Action> {
     }
     if app.cfg.follows.is_empty() {
         ui.label(
-            RichText::new(
-                "You don't follow anyone yet. Type a channel name above and press Follow.",
-            )
+            RichText::new(if app.auth.signed_in() {
+                "You don't follow anyone yet. Type a channel name above and press Follow."
+            } else {
+                "You don't follow anyone yet. Type a channel name above and press Follow, \
+                     or sign in with Twitch to import your follows."
+            })
             .color(MUTED),
         );
     } else if live.is_empty() {
@@ -84,13 +95,16 @@ fn sections(app: &mut App, ui: &mut egui::Ui) -> Option<Action> {
             for (login, info) in &offline {
                 let name = info
                     .as_ref()
-                    .map_or(login.as_str(), |c| c.display_name.as_str());
+                    .map(|c| c.display_name.as_str())
+                    .or_else(|| app.cfg.display_name(login))
+                    .unwrap_or(login.as_str());
                 let r = ui.add(egui::Button::new(RichText::new(name).color(MUTED)).frame(true));
                 if r.clicked() {
                     action = Some(Action::Open(login.clone()));
                 }
+                let on_twitch = app.auth.signed_in() && app.cfg.is_twitch_follow(login);
                 r.context_menu(|ui| {
-                    if ui.button("Unfollow").clicked() {
+                    if unfollow_item(ui, on_twitch) {
                         action = Some(Action::Unfollow(login.clone()));
                         ui.close();
                     }
@@ -253,7 +267,8 @@ fn card(app: &mut App, ui: &mut egui::Ui, c: &ChannelInfo, followed: bool) -> Op
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     resp.context_menu(|ui| {
         if followed {
-            if ui.button("Unfollow").clicked() {
+            let on_twitch = app.auth.signed_in() && app.cfg.is_twitch_follow(&c.login);
+            if unfollow_item(ui, on_twitch) {
                 action = Some(Action::Unfollow(c.login.clone()));
                 ui.close();
             }
@@ -263,4 +278,16 @@ fn card(app: &mut App, ui: &mut egui::Ui, c: &ChannelInfo, followed: bool) -> Op
         }
     });
     action
+}
+
+/// "Unfollow" menu entry. Follows that come from the Twitch account can only be removed on
+/// twitch.tv (Helix has no unfollow endpoint), so the entry is disabled for them.
+fn unfollow_item(ui: &mut egui::Ui, on_twitch: bool) -> bool {
+    if on_twitch {
+        ui.add_enabled(false, egui::Button::new("Unfollow"))
+            .on_disabled_hover_text("Followed on Twitch: unfollow on twitch.tv");
+        false
+    } else {
+        ui.button("Unfollow").clicked()
+    }
 }

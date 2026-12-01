@@ -2,7 +2,7 @@
 
 use egui::{RichText, vec2};
 
-use super::theme::{self, MUTED};
+use super::theme::{self, LIVE, MUTED};
 use crate::app::{App, ChatLine};
 use crate::chat::MsgKind;
 use crate::chat::tokenize::Token;
@@ -25,6 +25,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     ui.separator();
+    composer(app, ui);
     let App {
         watch,
         images,
@@ -48,6 +49,71 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     });
             }
         });
+}
+
+/// The chat box at the bottom of the panel (signed in), or a sign-in hint (anonymous).
+fn composer(app: &mut App, ui: &mut egui::Ui) {
+    let signed_in = app.auth.signed_in();
+    let (mut send, mut sign_in) = (false, false);
+    egui::Panel::bottom("chat_input")
+        .frame(
+            egui::Frame::new()
+                .fill(theme::BAR)
+                .inner_margin(egui::Margin::symmetric(10, 8)),
+        )
+        .show(ui, |ui| {
+            let Some(w) = app.watch.as_mut() else { return };
+            let modes = w.room.labels();
+            if !modes.is_empty() {
+                ui.label(RichText::new(modes.join("  |  ")).small().color(MUTED))
+                    .on_hover_text("Chat room modes set by the channel");
+            }
+            if let Some(e) = &w.send_error {
+                ui.label(RichText::new(e).small().color(LIVE));
+            }
+            if signed_in {
+                let ready = w.chat_login.is_some() && w.chat_ready;
+                let hint = if ready {
+                    "Send a message"
+                } else {
+                    "Connecting to chat..."
+                };
+                ui.horizontal(|ui| {
+                    let button_w = 52.0;
+                    let edit = egui::TextEdit::singleline(&mut w.draft)
+                        .hint_text(hint)
+                        .char_limit(crate::chat::MAX_MESSAGE_CHARS)
+                        .desired_width((ui.available_width() - button_w - 8.0).max(60.0));
+                    let r = ui.add_enabled(ready, edit);
+                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let can_send = ready && !w.draft.trim().is_empty();
+                    let clicked = ui
+                        .add_enabled(can_send, egui::Button::new("Chat"))
+                        .clicked();
+                    if (enter && can_send) || clicked {
+                        send = true;
+                        r.request_focus();
+                    }
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Reading chat anonymously.")
+                            .small()
+                            .color(MUTED),
+                    );
+                    if ui.small_button("Sign in to chat").clicked() {
+                        sign_in = true;
+                    }
+                });
+            }
+        });
+    if send {
+        app.send_chat();
+    }
+    if sign_in {
+        app.begin_sign_in();
+    }
 }
 
 fn message(
