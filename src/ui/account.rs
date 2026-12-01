@@ -2,9 +2,10 @@
 
 use std::time::Instant;
 
-use egui::{Align, Layout, RichText, vec2};
+use egui::{Align, CornerRadius, Layout, Pos2, Rect, Stroke, vec2};
 
-use super::theme::{ACCENT, LIVE, MUTED};
+use super::theme::{self, LIVE, MUTED, TEXT};
+use super::widgets;
 use crate::app::{App, SignInDialog};
 use crate::auth;
 
@@ -19,8 +20,15 @@ pub fn top_bar_widget(app: &mut App, ui: &mut egui::Ui) {
             .and_then(|a| a.login())
             .unwrap_or_default();
         let mut sign_out = false;
-        ui.menu_button(RichText::new(&name).strong(), |ui| {
-            ui.label(RichText::new(format!("Signed in to Twitch as {login}")).color(MUTED));
+        let avatar = app
+            .auth
+            .profile
+            .as_ref()
+            .map(|p| p.profile_image_url.clone())
+            .filter(|u| !u.is_empty());
+        ui.add_space(2.0);
+        ui.menu_button(theme::text(&name, 13.5, theme::SEMIBOLD).color(TEXT), |ui| {
+            ui.label(theme::text(format!("Signed in to Twitch as {login}"), 12.5, theme::REGULAR).color(MUTED));
             ui.separator();
             if ui
                 .button("Sign out")
@@ -33,37 +41,32 @@ pub fn top_bar_widget(app: &mut App, ui: &mut egui::Ui) {
         })
         .response
         .on_hover_text("Twitch account");
-        let avatar = app
-            .auth
-            .profile
-            .as_ref()
-            .map(|p| p.profile_image_url.clone())
-            .filter(|u| !u.is_empty());
-        match avatar.and_then(|u| app.images.get(&u, 70)) {
-            Some(img) => {
-                ui.add(egui::Image::new((img.texture.id(), vec2(26.0, 26.0))).corner_radius(13));
-            }
-            None => {
-                let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::hover());
-                ui.painter()
-                    .circle_filled(r.center(), 13.0, egui::Color32::from_rgb(40, 42, 52));
-            }
-        }
+        let tex = avatar.and_then(|u| app.images.get(&u, 70)).map(|i| i.texture.id());
+        let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::hover());
+        widgets::avatar(ui.painter(), r, tex, &name);
         if sign_out {
             app.sign_out();
         }
     } else if app.auth.restoring {
+        ui.add_space(6.0);
         ui.spinner();
+        ui.add_space(6.0);
     } else {
         if ui
-            .button("Sign in with Twitch")
+            .add(
+                egui::Button::new(theme::text("Sign in with Twitch", 13.0, theme::SEMIBOLD).color(TEXT))
+                    .fill(theme::CONTROL)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(theme::R_PILL)
+                    .min_size(vec2(0.0, 28.0)),
+            )
             .on_hover_text("Import your follows and chat as yourself")
             .clicked()
         {
             app.begin_sign_in();
         }
         if let Some(n) = &app.auth.notice {
-            ui.label(RichText::new(n).small().color(LIVE));
+            ui.label(theme::text(n, 12.0, theme::MEDIUM).color(LIVE));
         }
     }
 }
@@ -76,20 +79,29 @@ enum Action {
 }
 
 /// The modal sign-in dialog, shown while [`crate::app::Auth::dialog`] is set.
-pub fn dialog(app: &mut App, ui: &mut egui::Ui) {
+pub fn dialog(app: &mut App, ui: &mut egui::Ui, screen: Rect) {
     let Some(state) = app.auth.dialog.clone() else {
         return;
     };
     let mut action = None;
-    let modal = egui::Modal::new(egui::Id::unique("glint_sign_in")).show(ui.ctx(), |ui| {
+    let backdrop = &app.look.backdrop;
+    const PAD: f32 = 32.0;
+    let frame = egui::Frame::new().inner_margin(egui::Margin::same(PAD as i8));
+    let modal = egui::Modal::new(egui::Id::unique("glint_sign_in"))
+        .frame(frame)
+        .backdrop_color(egui::Color32::from_black_alpha(120))
+        .show(ui.ctx(), |ui| {
+        // Glass under the content, sized once the content is laid out.
+        let bg = ui.painter().add(egui::Shape::Noop);
         ui.set_width(440.0);
-        ui.heading(RichText::new("Sign in with Twitch").strong());
-        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.label(theme::text("Sign in with Twitch", 26.0, theme::SEMIBOLD).color(TEXT));
+        ui.add_space(4.0);
         match &state {
             SignInDialog::Requesting => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Asking Twitch for a code...");
+                    ui.label(theme::text("Asking Twitch for a code...", 14.0, theme::REGULAR).color(MUTED));
                 });
             }
             SignInDialog::Code {
@@ -97,51 +109,55 @@ pub fn dialog(app: &mut App, ui: &mut egui::Ui) {
                 expires_at,
                 copied,
             } => {
-                ui.label(
-                    "1. Open twitch.tv/activate in a browser where you are logged in to Twitch.",
-                );
-                ui.label("2. Enter this code and approve glint:");
-                ui.add_space(10.0);
-                ui.vertical_centered(|ui| {
+                step(ui, 1, "Open twitch.tv/activate in a browser where you are logged in to Twitch.");
+                step(ui, 2, "Enter this code and approve glint.");
+                ui.add_space(6.0);
+                // The code on a raised tile.
+                let (tile, _) = ui.allocate_exact_size(vec2(ui.available_width(), 92.0), egui::Sense::hover());
+                ui.painter().rect_filled(tile, CornerRadius::same(theme::R_TILE), theme::SURFACE);
+                ui.painter().rect_stroke(tile, CornerRadius::same(theme::R_TILE), Stroke::new(1.0, theme::CONTROL_EDGE), egui::StrokeKind::Inside);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(tile).layout(Layout::centered_and_justified(egui::Direction::TopDown)), |ui| {
                     ui.add(
                         egui::Label::new(
-                            RichText::new(&code.user_code)
-                                .size(44.0)
-                                .monospace()
-                                .strong()
-                                .color(ACCENT),
+                            theme::text(&code.user_code, 44.0, theme::SEMIBOLD)
+                                .extra_letter_spacing(7.0)
+                                .color(TEXT),
                         )
                         .selectable(true),
                     );
                 });
-                ui.add_space(10.0);
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Copy code").clicked() {
-                        action = Some(Action::Copy(code.user_code.clone()));
-                    }
-                    if ui
-                        .button("Open in browser")
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if widgets::primary_button(ui, "Open in browser")
                         .on_hover_text(auth::ACTIVATE_URL)
                         .clicked()
                     {
                         action = Some(Action::Open(auth::activation_url(code)));
                     }
+                    if widgets::secondary_button(ui, "Copy code").clicked() {
+                        action = Some(Action::Copy(code.user_code.clone()));
+                    }
                     if *copied {
-                        ui.label(RichText::new("Copied").small().color(MUTED));
+                        ui.label(theme::text("Copied", 12.5, theme::MEDIUM).color(MUTED));
                     }
                 });
-                ui.add_space(8.0);
+                ui.add_space(6.0);
                 let left = expires_at
                     .saturating_duration_since(Instant::now())
                     .as_secs();
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    ui.add(egui::Spinner::new().size(14.0).color(MUTED));
                     ui.label(
-                        RichText::new(format!(
-                            "Waiting for approval. The code expires in {}:{:02}.",
-                            left / 60,
-                            left % 60
-                        ))
+                        theme::text(
+                            format!(
+                                "Waiting for approval. The code expires in {}:{:02}.",
+                                left / 60,
+                                left % 60
+                            ),
+                            13.0,
+                            theme::REGULAR,
+                        )
                         .color(MUTED),
                     );
                 });
@@ -149,34 +165,41 @@ pub fn dialog(app: &mut App, ui: &mut egui::Ui) {
                     .request_repaint_after(std::time::Duration::from_secs(1));
             }
             SignInDialog::Failed(msg) => {
-                ui.label(RichText::new(msg).color(LIVE));
+                ui.label(theme::text(msg, 14.0, theme::MEDIUM).color(LIVE));
                 ui.add_space(6.0);
-                if auth::is_configured(&auth::client_id()) && ui.button("Try again").clicked() {
+                if auth::is_configured(&auth::client_id()) && widgets::primary_button(ui, "Try again").clicked() {
                     action = Some(Action::Retry);
                 }
             }
         }
         ui.add_space(10.0);
-        ui.separator();
+        let y = ui.cursor().top();
+        let x0 = ui.min_rect().left();
+        ui.painter().line_segment([Pos2::new(x0, y), Pos2::new(x0 + 440.0, y)], Stroke::new(1.0, theme::HAIRLINE));
+        ui.add_space(10.0);
         ui.label(
-            RichText::new(
+            theme::text(
                 "glint asks Twitch for: reading who you follow, reading chat and sending chat \
                  messages as you. The tokens stay in your OS keychain.",
+                12.0,
+                theme::REGULAR,
             )
-            .small()
             .color(MUTED),
         );
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let label = if matches!(state, SignInDialog::Failed(_)) {
                 "Close"
             } else {
                 "Cancel"
             };
-            if ui.button(label).clicked() {
+            if widgets::secondary_button(ui, label).clicked() {
                 action = Some(Action::Close);
             }
         });
+        let rect = ui.min_rect().expand(PAD);
+        let glass = backdrop.glass_shapes(screen, rect, theme::R_CARD, theme::GLASS_DENSE, theme::shadow());
+        ui.painter().set(bg, egui::Shape::Vec(glass));
     });
     if modal.should_close() && action.is_none() {
         action = Some(Action::Close);
@@ -194,4 +217,15 @@ pub fn dialog(app: &mut App, ui: &mut egui::Ui) {
         Some(Action::Close) => app.cancel_sign_in(),
         None => {}
     }
+}
+
+/// A numbered step: a small disc with the number, then the text.
+fn step(ui: &mut egui::Ui, n: u32, text: &str) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
+        ui.painter().circle_filled(r.center(), 12.0, theme::SURFACE);
+        widgets::text_at(ui.painter(), &n.to_string(), r.center(), egui::Align2::CENTER_CENTER, 12.0, theme::SEMIBOLD, TEXT);
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(theme::text(text, 14.0, theme::REGULAR).color(TEXT)).wrap());
+    });
 }

@@ -153,6 +153,19 @@ pub(crate) fn parse_channels(data: &Value) -> Result<Vec<ChannelInfo>> {
         .collect())
 }
 
+const OFFLINE_IMAGE_QUERY: &str =
+    "query Offline($login: String!) { user(login: $login) { offlineImageURL } }";
+
+/// The channel's offline banner (shown by Twitch when the channel is not live), if it has one.
+pub fn offline_image(login: &str) -> Result<Option<String>> {
+    let data = query(OFFLINE_IMAGE_QUERY, json!({ "login": login }))?;
+    Ok(data
+        .pointer("/user/offlineImageURL")
+        .and_then(Value::as_str)
+        .filter(|u| !u.is_empty())
+        .map(str::to_string))
+}
+
 const TOP_QUERY: &str = "query Top($n: Int) { streams(first: $n) { edges { node { \
     title viewersCount createdAt game { displayName } previewImageURL(width: 320, height: 180) \
     broadcaster { id login displayName profileImageURL(width: 70) } } } } }";

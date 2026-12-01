@@ -11,6 +11,8 @@ const HELP: &str = "glint - native live-stream viewer
 
 USAGE:
   glint                                   start the app
+  glint --system-titlebar                 start with the system window frame instead of
+                                          glint's own title bar
   glint --probe <channel> [--seconds N] [--quality NAME] [--frame OUT.png]
                                           resolve the HLS playlist, decode N seconds
                                           headlessly (software render) and report frames
@@ -33,6 +35,7 @@ fn main() {
 
     let result = match args.first().map(String::as_str) {
         None => glint::app::run(),
+        Some("--system-titlebar") => glint::app::run_with_system_titlebar(),
         Some("--version") => {
             println!("glint {}", env!("CARGO_PKG_VERSION"));
             Ok(())

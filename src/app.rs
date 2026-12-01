@@ -77,6 +77,10 @@ pub(crate) enum Msg {
         result: Result<(Arc<Account>, bool), String>,
     },
     Profile(Result<HelixUser, String>),
+    OfflineImage {
+        login: String,
+        url: Option<String>,
+    },
     TwitchFollows(Result<Vec<(String, String)>, String>),
     SessionExpired(String),
 }
@@ -165,6 +169,8 @@ pub struct Watch {
     pub draft: String,
     pub send_error: Option<String>,
     pub last_sent: Option<Instant>,
+    /// The channel's offline banner (backdrop when it is not live).
+    pub offline_image: Option<String>,
 }
 
 pub struct App {
@@ -188,7 +194,9 @@ pub struct App {
     pub auth: Auth,
     pub(crate) fullscreen: bool,
     /// False in offline UI tests: no fetches, no chat connections.
-    network: bool,
+    pub(crate) network: bool,
+    /// View state: backdrop textures, window chrome.
+    pub(crate) look: ui::Look,
     /// `--gl-test`: open a channel, play, read back a frame, exit.
     pub gl_test: Option<crate::gltest::GlTest>,
 }
@@ -233,6 +241,7 @@ impl App {
             auth: Auth::default(),
             fullscreen: false,
             network: false,
+            look: ui::Look::default(),
             gl_test: None,
         }
     }
@@ -544,11 +553,17 @@ impl App {
             draft: String::new(),
             send_error: None,
             last_sent: None,
+            offline_image: None,
         });
         let l = login.clone();
         self.send_later(move || {
             let info = twitch::gql::channel(&l).map_err(|e| format!("{e:#}"));
             Msg::WatchInfo { login: l, info }
+        });
+        let l = login.clone();
+        self.send_later(move || Msg::OfflineImage {
+            url: twitch::gql::offline_image(&l).unwrap_or_default(),
+            login: l,
         });
         self.resolve_playlist();
         let l = login.clone();
@@ -707,6 +722,11 @@ impl App {
                         }
                         Ok(None) => w.error = Some(format!("Channel \"{login}\" does not exist.")),
                         Err(e) => w.error = Some(e),
+                    }
+                }
+                Msg::OfflineImage { login, url } => {
+                    if let Some(w) = self.watch.as_mut().filter(|w| w.login == login) {
+                        w.offline_image = url;
                     }
                 }
                 Msg::Qualities { login, result } => {
@@ -911,6 +931,13 @@ impl App {
         self.images.end_frame();
     }
 
+    /// Puts a decoded image under `url` in the image cache and the backdrop cache, as if it
+    /// had been downloaded (offline screenshots and tests).
+    pub fn preload_image(&mut self, url: &str, image: egui::ColorImage) {
+        self.look.backdrop.insert(&self.ctx, url, &image);
+        self.images.insert(url, image);
+    }
+
     pub fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         self.close_channel();
         if let Some(p) = self.player.take() {
@@ -982,15 +1009,25 @@ pub fn run() -> anyhow::Result<()> {
     run_with(None)
 }
 
+/// Run with the system's window frame instead of glint's own title bar.
+pub fn run_with_system_titlebar() -> anyhow::Result<()> {
+    run_inner(None, false)
+}
+
 /// Run the app. With a [`crate::gltest::GlTest`] the window is placed off-screen and never
 /// activated, so it cannot steal focus from whatever the user is doing.
 pub fn run_with(gl_test: Option<crate::gltest::GlTest>) -> anyhow::Result<()> {
+    run_inner(gl_test, true)
+}
+
+fn run_inner(gl_test: Option<crate::gltest::GlTest>, custom_chrome: bool) -> anyhow::Result<()> {
     let is_test = gl_test.is_some();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("glint")
         .with_app_id("glint")
         .with_inner_size([1280.0, 760.0])
-        .with_min_inner_size([640.0, 400.0]);
+        .with_min_inner_size([720.0, 460.0])
+        .with_decorations(!custom_chrome);
     if is_test {
         viewport = viewport
             .with_position([-6000.0, -6000.0])
@@ -1022,6 +1059,7 @@ pub fn run_with(gl_test: Option<crate::gltest::GlTest>) -> anyhow::Result<()> {
             }
             let mut app = App::new(cc.egui_ctx.clone(), cfg, path, Video::Gl(gp));
             app.gl_test = gl_test;
+            app.look.custom_chrome = custom_chrome;
             Ok(Box::new(EframeApp(app)))
         }),
     )

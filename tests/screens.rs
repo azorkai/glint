@@ -68,8 +68,25 @@ fn channel(login: &str, live: Option<(&str, &str, u64)>) -> ChannelInfo {
             game: game.into(),
             viewers,
             started_at: String::new(),
-            preview_url: String::new(),
+            preview_url: format!("fixture:{login}"),
         }),
+    }
+}
+
+/// Stand-in stream thumbnails (CC0 photos, see tests/fixtures/CREDITS.md) for the fixture
+/// channels, loaded into the image and backdrop caches as if they had been downloaded.
+fn preload_thumbnails(app: &mut App) {
+    for (login, file) in [
+        ("alpha_plays", "arena.jpg"),
+        ("betacodes", "code.jpg"),
+        ("bigstreamer", "street.jpg"),
+        ("speedrunner", "arcade.jpg"),
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join(file);
+        let img = image::open(&path).expect("fixture image").to_rgba8();
+        let size = [img.width() as usize, img.height() as usize];
+        let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+        app.preload_image(&format!("fixture:{login}"), color);
     }
 }
 
@@ -122,6 +139,7 @@ fn offline_home() {
         cfg.follow(l);
     }
     let mut app = App::new_offline(h.ctx.clone(), cfg, None, Video::Disabled);
+    preload_thumbnails(&mut app);
     app.home.follows.insert(
         "alpha_plays".into(),
         channel(
@@ -179,6 +197,7 @@ fn offline_watch() {
     let _gpu = gpu_lock();
     let mut h = harness();
     let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
+    preload_thumbnails(&mut app);
     app.open_channel("betacodes");
     if let Some(w) = app.watch.as_mut() {
         w.info = Some(channel(
@@ -234,6 +253,7 @@ fn offline_sign_in_dialog() {
     let _gpu = gpu_lock();
     let mut h = harness();
     let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
+    preload_thumbnails(&mut app);
     app.auth.dialog = Some(SignInDialog::Code {
         code: DeviceCode {
             device_code: "fake-device-code".into(),
@@ -273,6 +293,7 @@ fn offline_chat_signed_out_hint() {
     let _gpu = gpu_lock();
     let mut h = harness();
     let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
+    preload_thumbnails(&mut app);
     app.open_channel("betacodes");
     *h.state_mut() = Some(app);
     h.run_steps(3);
@@ -294,6 +315,7 @@ fn offline_watch_signed_in() {
     let _gpu = gpu_lock();
     let mut h = harness();
     let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
+    preload_thumbnails(&mut app);
     let session = StoredSession {
         access_token: "fake".into(),
         refresh_token: "fake".into(),

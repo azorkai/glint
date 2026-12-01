@@ -103,6 +103,31 @@ impl ImageCache {
         });
     }
 
+    /// Texture for `url` if it is already loaded; never starts a download.
+    pub fn peek(&mut self, url: &str) -> Option<Loaded> {
+        self.tick += 1;
+        let tick = self.tick;
+        match self.entries.get_mut(url) {
+            Some(Entry::Ready { loaded, last_used }) => {
+                *last_used = tick;
+                Some(loaded.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// Puts an already decoded image in the cache under `url` (offline screenshots and tests).
+    pub fn insert(&mut self, url: &str, image: ColorImage) {
+        let size = image.resolution();
+        let texture = self.ctx.load_texture(url, image, TextureOptions::LINEAR);
+        self.tick += 1;
+        let entry = Entry::Ready {
+            loaded: Loaded { texture, size },
+            last_used: self.tick,
+        };
+        self.entries.insert(url.to_string(), entry);
+    }
+
     /// Call once per frame: moves finished decodes into textures and evicts LRU entries.
     pub fn end_frame(&mut self) {
         self.drain();
@@ -184,7 +209,7 @@ impl ImageCache {
 
 /// Decode `bytes` (PNG/JPEG/GIF/WebP; first frame only) and downscale so that neither side
 /// exceeds `max_side` (0 = no limit).
-fn decode(bytes: &[u8], max_side: u32) -> Result<ColorImage> {
+pub(crate) fn decode(bytes: &[u8], max_side: u32) -> Result<ColorImage> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .context("guess image format")?;
