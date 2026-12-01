@@ -18,5 +18,6 @@ pub mod images;
 pub mod net;
 pub mod player;
 pub mod store;
+pub mod sysinfo;
 pub mod twitch;
 pub mod ui;

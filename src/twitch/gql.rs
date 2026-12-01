@@ -149,6 +149,46 @@ pub(crate) fn parse_channels(data: &Value) -> Result<Vec<ChannelInfo>> {
         .collect())
 }
 
+const TOP_QUERY: &str = "query Top($n: Int) { streams(first: $n) { edges { node { \
+    title viewersCount createdAt game { displayName } previewImageURL(width: 320, height: 180) \
+    broadcaster { id login displayName profileImageURL(width: 70) } } } } }";
+
+/// Most-watched live channels right now (for the discovery row on the home screen).
+pub fn top_streams(n: u32) -> Result<Vec<ChannelInfo>> {
+    let data = query(TOP_QUERY, json!({ "n": n.min(100) }))?;
+    Ok(parse_top(&data))
+}
+
+pub(crate) fn parse_top(data: &Value) -> Vec<ChannelInfo> {
+    let edges = data.pointer("/streams/edges").and_then(Value::as_array);
+    let s = |v: &Value, p: &str| v.pointer(p).and_then(Value::as_str).unwrap_or_default().to_string();
+    edges
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let n = e.get("node")?;
+            let login = s(n, "/broadcaster/login");
+            if login.is_empty() {
+                return None;
+            }
+            let display = s(n, "/broadcaster/displayName");
+            Some(ChannelInfo {
+                id: s(n, "/broadcaster/id"),
+                display_name: if display.is_empty() { login.clone() } else { display },
+                login,
+                avatar_url: s(n, "/broadcaster/profileImageURL"),
+                stream: Some(StreamInfo {
+                    title: s(n, "/title"),
+                    game: s(n, "/game/displayName"),
+                    viewers: n.get("viewersCount").and_then(Value::as_u64).unwrap_or(0),
+                    started_at: s(n, "/createdAt"),
+                    preview_url: s(n, "/previewImageURL"),
+                }),
+            })
+        })
+        .collect()
+}
+
 const TOKEN_QUERY: &str = "query PlaybackAccessToken($login: String!) { \
     streamPlaybackAccessToken(channelName: $login, \
     params: { platform: \"web\", playerBackend: \"mediaplayer\", playerType: \"site\" }) \
@@ -222,6 +262,19 @@ mod tests {
         assert_eq!((s.viewers, s.game.as_str(), s.title.as_str()), (42, "Chess", "hi"));
         assert!(!v[1].is_live());
         assert_eq!(v[1].display_name, "bob");
+    }
+
+    #[test]
+    fn parses_top() {
+        let data = json!({ "streams": { "edges": [
+            { "node": { "title": "t", "viewersCount": 7, "game": null, "previewImageURL": "p",
+                        "broadcaster": { "id": "9", "login": "carol", "displayName": "Carol", "profileImageURL": "a" } } },
+            { "node": { "broadcaster": null } }
+        ]}});
+        let v = parse_top(&data);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].login, "carol");
+        assert_eq!(v[0].stream.as_ref().unwrap().viewers, 7);
     }
 
     #[test]
