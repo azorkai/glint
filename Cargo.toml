@@ -1,0 +1,41 @@
+[package]
+name = "glint"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "A native, lightweight live-stream viewer (video + chat) written in Rust. No Electron, no WebView."
+license = "GPL-3.0-or-later"
+readme = "README.md"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11", "clipboard", "links"] }
+egui = "0.38"
+libloading = "0.9"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+directories = "6"
+log = "0.4"
+anyhow = "1"
+env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
+rand = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"
+
+[profile.dev.package."*"]
+opt-level = 2
