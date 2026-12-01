@@ -21,6 +21,9 @@ pub(crate) struct GlVideo {
     size: (i32, i32),
     failed: bool,
     pub frames_rendered: u64,
+    /// When set, the next paint reads the FBO back into RGBA (top row first).
+    pub readback_requested: bool,
+    pub readback: Option<egui::ColorImage>,
 }
 // Only touched from the GL (UI) thread inside paint callbacks; the Mutex serializes access.
 unsafe impl Send for GlVideo {}
@@ -43,6 +46,8 @@ impl GlVideo {
             size: (0, 0),
             failed: false,
             frames_rendered: 0,
+            readback_requested: false,
+            readback: None,
         }
     }
 
@@ -158,6 +163,30 @@ impl GlVideo {
                 } else {
                     self.frames_rendered += 1;
                 }
+            }
+            if self.readback_requested {
+                self.readback_requested = false;
+                gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(fbo));
+                let mut px = vec![0u8; (w * h * 4) as usize];
+                gl.read_pixels(
+                    0,
+                    0,
+                    w,
+                    h,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelPackData::Slice(Some(&mut px)),
+                );
+                // GL rows are bottom-up.
+                let row = (w * 4) as usize;
+                let mut flipped = Vec::with_capacity(px.len());
+                for y in (0..h as usize).rev() {
+                    flipped.extend_from_slice(&px[y * row..(y + 1) * row]);
+                }
+                for a in flipped.iter_mut().skip(3).step_by(4) {
+                    *a = 255;
+                }
+                self.readback = Some(egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &flipped));
             }
             let dst = painter.intermediate_fbo();
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(fbo));

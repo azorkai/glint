@@ -342,6 +342,22 @@ impl Player {
         sw.render(w, h)
     }
 
+    /// Frames rendered by the OpenGL path so far.
+    pub fn gl_frames_rendered(&self) -> u64 {
+        self.gl.lock().map(|g| g.frames_rendered).unwrap_or(0)
+    }
+
+    /// Ask the OpenGL path to read back the next painted frame; fetch it with [`Self::take_gl_readback`].
+    pub fn request_gl_readback(&self) {
+        if let Ok(mut g) = self.gl.lock() {
+            g.readback_requested = true;
+        }
+    }
+
+    pub fn take_gl_readback(&self) -> Option<egui::ColorImage> {
+        self.gl.lock().ok().and_then(|mut g| g.readback.take())
+    }
+
     /// Free GL resources. Call from `eframe::App::on_exit` with the GL context current.
     pub fn destroy_gl(&self, gl: Option<&eframe::glow::Context>) {
         if let Ok(mut g) = self.gl.lock() {

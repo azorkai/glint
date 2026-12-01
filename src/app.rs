@@ -100,6 +100,8 @@ pub struct App {
     pub(crate) fullscreen: bool,
     /// False in offline UI tests: no fetches, no chat connections.
     network: bool,
+    /// `--gl-test`: open a channel, play, read back a frame, exit.
+    pub gl_test: Option<crate::gltest::GlTest>,
 }
 
 impl App {
@@ -135,6 +137,7 @@ impl App {
             search: String::new(),
             fullscreen: false,
             network: false,
+            gl_test: None,
         }
     }
 
@@ -444,6 +447,7 @@ impl App {
     /// One full frame of the app (used by eframe and by headless tests).
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         self.pump();
+        crate::gltest::drive(self);
         ui::root(self, ui);
         self.images.end_frame();
     }
@@ -479,26 +483,46 @@ impl eframe::App for EframeApp {
 }
 
 pub fn run() -> anyhow::Result<()> {
+    run_with(None)
+}
+
+/// Run the app. With a [`crate::gltest::GlTest`] the window is placed off-screen and never
+/// activated, so it cannot steal focus from whatever the user is doing.
+pub fn run_with(gl_test: Option<crate::gltest::GlTest>) -> anyhow::Result<()> {
+    let is_test = gl_test.is_some();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("glint")
+        .with_app_id("glint")
+        .with_inner_size([1280.0, 760.0])
+        .with_min_inner_size([640.0, 400.0]);
+    if is_test {
+        viewport = viewport
+            .with_position([-6000.0, -6000.0])
+            .with_active(false)
+            .with_taskbar(false);
+    }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
-        viewport: egui::ViewportBuilder::default()
-            .with_title("glint")
-            .with_app_id("glint")
-            .with_inner_size([1280.0, 760.0])
-            .with_min_inner_size([640.0, 400.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
         "glint",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             let gp = cc
                 .get_proc_address
                 .clone()
                 .ok_or("OpenGL context unavailable")?;
-            let path = store::config_path();
-            let cfg = path.as_deref().map(store::load_from).unwrap_or_default();
-            Ok(Box::new(EframeApp(App::new(cc.egui_ctx.clone(), cfg, path, Video::Gl(gp)))))
+            // The GL test never reads or writes the user's config.
+            let path = if is_test { None } else { store::config_path() };
+            let mut cfg = path.as_deref().map(store::load_from).unwrap_or_default();
+            if is_test {
+                cfg.settings.muted = true;
+            }
+            let mut app = App::new(cc.egui_ctx.clone(), cfg, path, Video::Gl(gp));
+            app.gl_test = gl_test;
+            Ok(Box::new(EframeApp(app)))
         }),
     )
     .map_err(|e| anyhow!("{e}"))

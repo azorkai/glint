@@ -14,6 +14,9 @@ USAGE:
   glint --probe <channel> [--seconds N] [--quality NAME] [--frame OUT.png]
                                           resolve the HLS playlist, decode N seconds
                                           headlessly (software render) and report frames
+  glint --gl-test <channel> [--seconds N] [--frame OUT.png]
+                                          run the real OpenGL path in an off-screen,
+                                          never-activated window, read back a frame, exit
   glint --chat-probe <channel> [--seconds N]
                                           read anonymous chat for N seconds and print
                                           parsed messages
@@ -40,6 +43,7 @@ fn main() {
         }
         Some("--probe") => probe(&args[1..]),
         Some("--chat-probe") => chat_probe(&args[1..]),
+        Some("--gl-test") => gl_test(&args[1..]),
         Some(other) => Err(anyhow!("unknown argument {other}\n\n{HELP}")),
     };
     if let Err(e) = result {
@@ -151,20 +155,9 @@ fn probe(args: &[String]) -> Result<()> {
         return Err(anyhow!("no frames decoded"));
     }
     if let (Some(path), Some(img)) = (frame_out, last) {
-        save_png(&img, &path)?;
+        glint::save_png(&img, &path)?;
         println!("last frame saved to {}", path.display());
     }
-    Ok(())
-}
-
-fn save_png(img: &egui::ColorImage, path: &std::path::Path) -> Result<()> {
-    let [w, h] = img.resolution();
-    let bytes: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();
-    let buf = image::RgbaImage::from_raw(w as u32, h as u32, bytes).context("image buffer")?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).ok();
-    }
-    buf.save(path).with_context(|| format!("write {}", path.display()))?;
     Ok(())
 }
 
@@ -199,6 +192,21 @@ fn chat_probe(args: &[String]) -> Result<()> {
     println!("{count} messages in {seconds} s");
     if count == 0 {
         return Err(anyhow!("no chat messages received"));
+    }
+    Ok(())
+}
+
+fn gl_test(args: &[String]) -> Result<()> {
+    let input = args.first().context("missing <channel>")?;
+    let login = twitch::normalize_login(input).context("not a channel name")?;
+    let seconds: f64 = flag(args, "--seconds").map(str::parse).transpose()?.unwrap_or(5.0);
+    let t = glint::gltest::GlTest::new(login, seconds, flag(args, "--frame").map(PathBuf::from));
+    let result = t.result.clone();
+    glint::app::run_with(Some(t))?;
+    let msg = result.lock().ok().and_then(|r| r.clone()).unwrap_or_else(|| "error: window closed early".into());
+    println!("{msg}");
+    if msg.starts_with("error") {
+        return Err(anyhow!("gl test failed"));
     }
     Ok(())
 }
