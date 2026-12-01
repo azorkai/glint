@@ -6,6 +6,10 @@ rust-version = "1.95"
 description = "A native, lightweight live-stream viewer (video + chat) written in Rust. No Electron, no WebView."
 license = "GPL-3.0-or-later"
 readme = "README.md"
+repository = "https://github.com/azorkai/glint"
+homepage = "https://github.com/azorkai/glint"
+keywords = ["twitch", "streaming", "egui", "mpv", "desktop"]
+categories = ["gui", "multimedia::video"]
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "system_fonts", "glow", "wayland", "x11", "clipboard", "links"] }

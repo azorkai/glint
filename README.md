@@ -1,9 +1,14 @@
-<h1 align="center">glint</h1>
+<h1 align="center">glint: a lightweight native Twitch desktop client in Rust</h1>
 
 <p align="center">
-  A native desktop client for watching Twitch live streams, video and chat in one window.<br>
-  Written in Rust. No Electron, no WebView, no browser engine.
+  Watch Twitch live streams with chat in one native window, next to your game.<br>
+  Written in Rust with egui and libmpv. No Electron, no WebView, no browser engine.
 </p>
+
+**glint is an unofficial, open-source Twitch desktop app for Windows, macOS and Linux.** It plays
+Twitch streams with hardware-decoded video inside its own window and shows live chat with Twitch,
+7TV, BTTV and FFZ emotes. It is a lightweight alternative to keeping a twitch.tv browser tab open
+while you play.
 
 <p align="center">
   <img src="docs/screens/watch.png" alt="glint watching a live stream with chat" width="900">
@@ -47,11 +52,12 @@ Working now:
   channel and global emotes, links, mentions, moderation (deleted messages and timeouts disappear).
 - **Home screen**: your locally saved follow list with live status and thumbnails, plus a
   "live now" row. Right-click a card to follow or unfollow.
-- Ad breaks are not skipped: during them Twitch serves its "Commercial break in progress" slate,
-  which glint plays like any other video.
 - Fullscreen (`F` or double-click), play/pause (`Space`), mute (`M`), resizable chat, hide chat.
 - Memory-bounded caches: emotes are fetched at 1x, decoded off the UI thread, kept as small textures
   with LRU eviction; raw image bytes are never kept. Chat keeps the last 300 lines.
+
+Ad breaks are not skipped: during them Twitch serves its "Commercial break in progress" slate,
+which glint plays like any other video.
 
 Not yet (roadmap):
 
@@ -93,7 +99,7 @@ Requirements: Rust 1.95+ (`rustup`), and libmpv as described above.
 Linux also needs the usual windowing development packages (X11/Wayland, `libxkbcommon`, OpenGL).
 
 ```sh
-git clone <this repository>
+git clone https://github.com/azorkai/glint
 cd glint
 cargo build --release
 # Windows: copy libmpv-2.dll into target/release/
@@ -132,6 +138,31 @@ wss://irc-ws.chat.twitch.tv ─> anonymous IRC (justinfan), IRCv3 tags -> messag
 Settings and the follow list live in one JSON file: `%APPDATA%\glint\config.json` on Windows,
 `~/.config/glint/config.json` on Linux, `~/Library/Application Support/glint/config.json` on macOS.
 glint has no telemetry and talks only to the services listed above.
+
+## FAQ
+
+**Is there an official Twitch desktop app?**
+No. Twitch discontinued its desktop app, so on a PC the official way to watch is the website.
+glint is an unofficial native Twitch desktop client that fills that gap.
+
+**How much memory does glint use?**
+About 280 MB working set while playing a 1080p60 stream with chat open (measured above). Decoding
+alone takes about 220 MB; most of the rest is the GPU driver and renderer.
+
+**Do I need a Twitch account?**
+No. Watching and reading chat work without signing in. Sign-in to import follows and send chat
+messages is on the roadmap.
+
+**Does glint block ads?**
+No. Ad breaks play as Twitch serves them.
+
+**Which platforms are supported?**
+Windows, macOS and Linux. Windows is tested today; macOS and Linux builds use the same code and a
+system libmpv.
+
+**How is glint different from Chatterino or Streamlink?**
+Chatterino is a chat-only client and Streamlink hands the video to an external player. glint shows
+video and chat together in one native window.
 
 ## Legal
 
