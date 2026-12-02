@@ -118,6 +118,10 @@ your follow list on your computer. Sign in when you want to:
 - see which of them are live straight from your account,
 - send chat messages as yourself.
 
+> Sign-in ships enabled in the next release. Until then, when building from source set
+> `GLINT_CLIENT_ID` (see the end of this section); without a client id the sign-in buttons are
+> hidden and glint works anonymously.
+
 Click **Sign in with Twitch** in the top right corner. glint shows a short code; open
 [twitch.tv/activate](https://www.twitch.tv/activate) (the **Open in browser** button does that),
 log in to Twitch there if needed, enter the code and approve. Your password never goes through

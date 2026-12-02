@@ -251,6 +251,7 @@ fn offline_sign_in_dialog() {
     use glint::auth::DeviceCode;
 
     let _gpu = gpu_lock();
+    with_client_id();
     let mut h = harness();
     let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
     preload_thumbnails(&mut app);
@@ -285,12 +286,19 @@ fn offline_sign_in_dialog() {
     assert!(h.state().as_ref().unwrap().auth.dialog.is_none());
 }
 
+/// The sign-in buttons only show when a client id is built in; UI tests use a stand-in id.
+fn with_client_id() {
+    // SAFETY: UI tests hold the GPU lock while they run; the value is the same everywhere.
+    unsafe { std::env::set_var("GLINT_CLIENT_ID", "glint-test-client") };
+}
+
 /// Signed-out chat panel shows the sign-in hint; the composer appears only when signed in.
 #[test]
 fn offline_chat_signed_out_hint() {
     use egui_kittest::kittest::Queryable as _;
 
     let _gpu = gpu_lock();
+    with_client_id();
     let mut h = harness();
     let mut app = App::new_offline(h.ctx.clone(), quiet_config(), None, Video::Disabled);
     preload_thumbnails(&mut app);

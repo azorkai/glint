@@ -51,7 +51,7 @@ pub fn top_bar_widget(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         ui.spinner();
         ui.add_space(6.0);
-    } else {
+    } else if auth::is_configured(&auth::client_id()) {
         if ui
             .add(
                 egui::Button::new(theme::text("Sign in with Twitch", 13.0, theme::SEMIBOLD).color(TEXT))

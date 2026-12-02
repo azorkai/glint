@@ -102,7 +102,8 @@ fn composer(app: &mut App, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label(theme::text("Reading chat anonymously.", 12.5, theme::REGULAR).color(MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
+                if crate::auth::is_configured(&crate::auth::client_id())
+                    && ui
                     .add(
                         egui::Button::new(theme::text("Sign in to chat", 12.5, theme::SEMIBOLD).color(TEXT))
                             .fill(theme::CONTROL)
