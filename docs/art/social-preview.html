@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- GitHub social preview, 640x320 drawn at 2x (1280x640). Uses only the fixture screens (CC0 photos, made-up channels). Regenerate: node docs/art/render.mjs -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Inter"; src: url("../../assets/fonts/Inter.ttf"); font-weight: 300 700; }
+  :root { --text: #F1F2F4; --muted: #B8BDC6; --faint: #8A909B; --accent: #F5B83D; --ground: #0D0E12; }
+  html, body { margin: 0; width: 640px; height: 320px; overflow: hidden; }
+  body { position: relative; font-family: "Inter", sans-serif; color: var(--text); background: var(--ground); }
+  /* The backdrop is the featured channel's own picture, softly blurred, as in the app. */
+  .photo { position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px);
+           object-fit: cover; object-position: 50% 40%; filter: blur(7px) saturate(1.05); }
+  .veil { position: absolute; inset: 0; background: rgba(8,9,11,.52); }
+  .scrim { position: absolute; inset: 0;
+           background: linear-gradient(90deg, rgba(13,14,18,.80) 0%, rgba(13,14,18,.55) 36%, rgba(13,14,18,0) 66%); }
+  .copy { position: absolute; left: 44px; top: 0; bottom: 0; width: 210px;
+          display: flex; flex-direction: column; justify-content: center; }
+  h1 { margin: 0; font-size: 80px; line-height: .9; font-weight: 600; letter-spacing: -.045em; position: relative; align-self: flex-start; }
+  .mark { position: absolute; right: -22px; top: -5px; width: 22px; height: 22px; }
+  .tag { margin: 20px 0 0; font-size: 18px; line-height: 1.35; font-weight: 400; color: var(--muted); letter-spacing: -.01em; }
+  .tag b { color: var(--text); font-weight: 600; }
+  .meta { margin: 22px 0 0; font-size: 11.5px; font-weight: 500; color: var(--faint); letter-spacing: .01em; }
+  .window { position: absolute; left: 262px; top: 56px; width: 354px; border-radius: 12px; overflow: hidden;
+            box-shadow: 0 30px 70px rgba(0,0,0,.60), 0 6px 18px rgba(0,0,0,.40); }
+  .window img { display: block; width: 100%; }
+  .window::after { content: ""; position: absolute; inset: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+</style>
+</head>
+<body>
+  <img class="photo" src="../../tests/fixtures/code.jpg" alt="">
+  <div class="veil"></div>
+  <div class="scrim"></div>
+  <div class="copy">
+    <h1>glint<svg class="mark" viewBox="-10 -10 20 20"><path fill="#F5B83D" d="M0-8.5 2.3 0 0 8.5-2.3 0ZM-8.5 0 0-2.3 8.5 0 0 2.3Z"/></svg></h1>
+    <p class="tag"><b>Twitch, native.</b><br>Video and chat<br>in one light window.</p>
+    <p class="meta">Open source &middot; Rust</p>
+  </div>
+  <div class="window"><img src="../screens/offline-watch.png" alt=""></div>
+</body>
+</html>

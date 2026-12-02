@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/art/banner.png" width="800" alt="glint, a native Twitch desktop client: the home screen with a featured live channel and followed channels, in a dark window over a blurred arena">
+</p>
+
 <h1 align="center">glint: a lightweight native Twitch desktop client in Rust</h1>
 
 <p align="center">
@@ -5,14 +9,17 @@
   Written in Rust with egui and libmpv. No Electron, no WebView, no browser engine.
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-F5B83D?labelColor=1A1B20" alt="License: GPL-3.0-or-later"></a>
+  <a href="https://github.com/azorkai/glint/releases/latest"><img src="https://img.shields.io/github/v/release/azorkai/glint?label=release&amp;color=F5B83D&amp;labelColor=1A1B20" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-F5B83D?labelColor=1A1B20" alt="Platforms: Windows, macOS, Linux">
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/built%20with-Rust-F5B83D?logo=rust&amp;logoColor=white&amp;labelColor=1A1B20" alt="Built with Rust"></a>
+</p>
+
 **glint is an unofficial, open-source Twitch desktop app for Windows, macOS and Linux.** It plays
 Twitch streams with hardware-decoded video inside its own window and shows live chat with Twitch,
 7TV, BTTV and FFZ emotes. It is a lightweight alternative to keeping a twitch.tv browser tab open
 while you play.
-
-<p align="center">
-  <img src="docs/screens/watch.png" alt="glint watching a live stream with chat" width="900">
-</p>
 
 ## Resource use
 
@@ -77,11 +84,20 @@ Not yet (roadmap):
 
 ## Screens
 
-| Home (real channels) | Signed in, watching (fixture data) |
-|---|---|
-| ![Home](docs/screens/home.png) | ![Watch, signed in](docs/screens/offline-watch-signed-in.png) |
-| **Home (fixture data)** | **Sign in with a device code** |
-| ![Home, offline](docs/screens/offline-home.png) | ![Sign-in dialog](docs/screens/offline-signin.png) |
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/screens/watch.png" alt="glint watching a live stream with chat"><br><sub>Watching a live stream with chat (real channel)</sub></td>
+    <td align="center" width="50%"><img src="docs/screens/home.png" alt="glint home screen with a featured live channel and followed channels, real Twitch channels"><br><sub>Home (real channels)</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="docs/screens/offline-watch-signed-in.png" alt="glint watch view signed in, with video, channel card and chat composer, using fixture data"><br><sub>Signed in, watching (fixture data)</sub></td>
+    <td align="center" width="50%"><img src="docs/screens/offline-home.png" alt="glint home screen with a featured channel and a Following row, using fixture data"><br><sub>Home (fixture data)</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="docs/screens/offline-watch.png" alt="glint watch view reading chat anonymously, with colored chat names, using fixture data"><br><sub>Watching without an account (fixture data)</sub></td>
+    <td align="center" width="50%"><img src="docs/screens/offline-signin.png" alt="glint sign-in dialog showing a Twitch device code and numbered steps"><br><sub>Sign in with a device code</sub></td>
+  </tr>
+</table>
 
 `home.png` and `watch.png` are real channels with real video and chat, rendered offscreen by an
 ignored test (`cargo test --test screens -- --ignored live_screens`). The others use made-up
